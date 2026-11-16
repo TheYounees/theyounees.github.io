@@ -16,8 +16,18 @@ PLATFORM="$SDK/platforms/android-34/android.jar"
 BUILD="$ROOT/build"
 ESBUILD="$ROOT/optimize/node_modules/.bin/esbuild"
 
-VERSION_CODE="${VERSION_CODE:-2}"
-VERSION_NAME="${VERSION_NAME:-1.1}"
+# Release-də versiya açıq verilməlidir (səssiz səhv versiya buraxılışının qarşısını alır).
+# Debug rejimində əvvəlki default-lar saxlanılır.
+if [ "$MODE" = "release" ]; then
+  if [ -z "${VERSION_CODE:-}" ] || [ -z "${VERSION_NAME:-}" ]; then
+    echo "XƏTA: release build üçün VERSION_CODE və VERSION_NAME açıq şəkildə verilməlidir." >&2
+    echo "Nümunə: VERSION_CODE=<kod> VERSION_NAME=<ad> bash android/build.sh release" >&2
+    exit 1
+  fi
+else
+  VERSION_CODE="${VERSION_CODE:-2}"
+  VERSION_NAME="${VERSION_NAME:-1.1}"
+fi
 
 export PATH="$JAVA_HOME/bin:$PATH"
 
@@ -37,6 +47,20 @@ if [ "$MODE" = "release" ]; then
   fi
   # shellcheck disable=SC1090
   source "$SIGN_PROPS"
+  # STORE_FILE nisbi yoldursa, signing.properties qovluğuna görə həll et —
+  # build hansı qovluqdan başladılmasından asılı olmasın.
+  if [ -z "${STORE_FILE:-}" ]; then
+    echo "XƏTA: STORE_FILE boşdur və ya signing.properties daxilində təyin edilməyib: $SIGN_PROPS" >&2
+    exit 1
+  fi
+  case "$STORE_FILE" in
+    /*) ;;
+    *) STORE_FILE="$(cd "$(dirname "$SIGN_PROPS")" && pwd)/$STORE_FILE" ;;
+  esac
+  if [ ! -f "$STORE_FILE" ]; then
+    echo "Keystore tapılmadı: $STORE_FILE" >&2
+    exit 1
+  fi
 else
   OUT="$PROJECT/jarvis.apk"
   SIGN_PROPS=""

@@ -10,6 +10,7 @@ android/optimize/node_modules/
 
 # İmzalama açarları — HEÇ VAXT commit olunmamalıdır
 android/keystore/
+signing.properties
 
 # Sistem faylları
 .DS_Store
