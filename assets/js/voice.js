@@ -1,4 +1,4 @@
-/* Səs: nitqin tanınması, "Jarvis" oyanma sözü, nitq sintezi və mikrofon səviyyəsi.
+/* Səs: nitqin tanınması, "Nova" oyanma sözü, nitq sintezi və mikrofon səviyyəsi.
    Brauzerde Web Speech API, APK-da isə native körpü (window.JarvisNative) istifadə olunur. */
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -389,7 +389,7 @@ class Voice {
           .map((r) => r[0].transcript)
           .join(' ')
           .toLowerCase();
-        if (!fired && /\b(carvis|jarvis|jarviz|çarvis)\b/.test(text)) {
+        if (!fired && /\b(nova|novva|carvis|jarvis|jarviz|çarvis)\b/.test(text)) {
           fired = true;
           try {
             rec.stop();

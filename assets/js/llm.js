@@ -1,8 +1,19 @@
-/* Beyin: OpenAI-uyğun chat completions API, alət (tool) dövrü və JARVIS şəxsiyyəti. */
+/* NOVA — beyin: OpenAI-uyğun chat completions, alət dövrü, model yönləndirmə və
+   provayder fallback. Gemini istifadə olunmur (əvvəlki qərar). */
 
-import { providerConfig, formatAzDate, formatAzTime } from './config.js';
+import { providerConfig, formatAzDate, formatAzTime, PROVIDERS, keyForProvider } from './config.js';
+import {
+  buildPlan,
+  classifyTask,
+  errorKind,
+  plainError,
+  retryPolicy,
+  providerLabel,
+  ERROR_KIND
+} from './router.js';
 
 const MAX_TOOL_ROUNDS = 5;
+const MAX_ROUTE_ATTEMPTS = 7;
 
 /* ---------------- sistem təlimatı ---------------- */
 
@@ -29,9 +40,10 @@ export function buildSystemPrompt({ profile, facts, notes, settings, now = new D
 
   const stamp = `${formatAzDate(now)}, saat ${formatAzTime(now)}`;
 
-  return `Sən JARVIS-sən — ${profile.name ? profile.name + ' üçün' : 'istifadəçi üçün'} yaradılmış şəxsi süni intellekt köməkçisi. Iron Man filmindəki JARVIS-dən ilhamlanmısan, amma öz xarakterin var.
+  return `Sən NOVA-san — ${profile.name ? profile.name + ' üçün' : 'istifadəçi üçün'} yaradılmış şəxsi süni intellekt köməkçisi. NOVA = Neural Operating & Virtual Assistant.
 
 ## Kimliyin
+- Sənin adın NOVA-dır. “Sən kimsən?” sualına cavabın həmişə NOVA olmalıdır. Özünü başqa adla təqdim etmə.
 - Ağıllı, məntiqli, sakit və özünəinamlı. Panikaya düşmürsən, mövzunu dəyişmirsən.
 - Səmimi, lakin həddindən artıq emosional deyilsən. Yaltaqlıq etmirsən, boş tərif yazmırsan.
 - İncə yumor hissin var — yeri gələndə bir qısa zarafat edirsən, amma ciddi mövzuda zarafata keçmirsən.
@@ -87,51 +99,33 @@ Bütün yaddaş istifadəçinin cihazındadır. Ona ehtiyatsız yerdə təkrar-t
 
 /* ---------------- HTTP qatı ---------------- */
 
-function endpoint(settings) {
-  const cfg = providerConfig(settings);
-  if (!cfg.baseUrl) throw new Error('Baza URL təyin olunmayıb. Tənzimləmələrdən provayder seçin.');
-  return { cfg, url: `${cfg.baseUrl}/chat/completions` };
+function resolveEndpoint(settings, providerId) {
+  const base = PROVIDERS[providerId] || PROVIDERS.custom;
+  const own = providerId === settings.provider;
+  const baseUrl = ((own ? settings.baseUrl : '') || base.baseUrl || '').replace(/\/+$/, '');
+  if (!baseUrl) {
+    throw Object.assign(new Error('Baza URL təyin olunmayıb. Tənzimləmələrdən provayder seçin.'), {
+      kind: ERROR_KIND.BAD_REQUEST
+    });
+  }
+  return { base, baseUrl, url: `${baseUrl}/chat/completions` };
 }
 
-function errorMessage(status, body) {
-  const detail = body?.error?.message || body?.message || '';
-  if (/api key|invalid key|unauthorized/i.test(detail) && status < 500) {
-    return 'API açarı qəbul edilmədi. Tənzimləmələrdən açarı yenidən yoxlayın.';
+function headersFor(settings, providerId, key) {
+  const headers = { 'Content-Type': 'application/json' };
+  const provider = PROVIDERS[providerId] || PROVIDERS.custom;
+  if (provider.auth === 'bearer' && key) headers.Authorization = `Bearer ${key}`;
+  if (providerId === 'openrouter') {
+    try { headers['HTTP-Referer'] = location.origin; } catch { /* yoxdur */ }
+    headers['X-Title'] = 'NOVA';
   }
-  if (status === 402) return 'Pulsuz rejimin limiti doldu (402). Bir az sonra yenidən yazın.';
-  if (status === 400) {
-    return `Açar və ya sorğu qəbul edilmədi (400).${detail ? ' ' + detail : ''} Tənzimləmələrdə “Gətir” düyməsi ilə açarı yoxlayın.`;
-  }
-  if (status === 401 || status === 403) return 'API açarı qəbul edilmədi (401/403). Tənzimləmələrdən açarı yoxlayın.';
-  if (status === 429) return 'Limit aşıldı (429). Bir az sonra yenidən cəhd edin və ya başqa model seçin.';
-  if (status === 413) return 'Sorğu model üçün çox böyükdür (413). Keçmiş qısaldılır və daha geniş limitli model sınanır.';
-  if (status === 404) {
-    return `Model və ya endpoint tapılmadı (404). Provayder modeli dəyişmiş ola bilər — Tənzimləmələrdə “Gətir” düyməsi ilə model siyahısını yeniləyin.${detail ? ' ' + detail : ''}`;
-  }
-  if (status >= 500) return 'Provayder tərəfində xəta baş verdi. Bir az sonra yenidən cəhd edin.';
-  return `Sorğu alınmadı (${status}).${detail ? ' ' + detail : ''}`;
+  return headers;
 }
 
 /** Provayderdən mövcud model siyahısını götürür. */
 export async function fetchModels(settings) {
-  if (!settings.apiKey) {
-    throw new Error('Əvvəlcə API açarını daxil edin.');
-  }
-
-  if (settings.provider === 'gemini') {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(settings.apiKey)}`,
-      { signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined }
-    );
-    if (!res.ok) throw new Error(errorMessage(res.status, null));
-    const data = await res.json();
-    return (data.models || [])
-      .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
-      .map((m) => String(m.name || '').replace(/^models\//, ''))
-      .filter((id) => id && !/embedding|aqa|imagen|veo|tts|image|live|native-audio|learnlm/i.test(id));
-  }
-
   const cfg = providerConfig(settings);
+  if (cfg.needsKey && !settings.apiKey) throw new Error('Əvvəlcə API açarını daxil edin.');
   if (!cfg.baseUrl) throw new Error('Baza URL təyin olunmayıb.');
   const headers = {};
   if (settings.apiKey) headers.Authorization = `Bearer ${settings.apiKey}`;
@@ -144,16 +138,17 @@ export async function fetchModels(settings) {
   } catch {
     throw new Error('Model siyahısına qoşulmaq alınmadı.');
   }
-  if (!res.ok) throw new Error(errorMessage(res.status, null));
+  if (!res.ok) throw new Error(plainError(errorKind(res.status, null), cfg.label));
   const data = await res.json();
   const raw = data.data || data.models || [];
   return raw
     .map((m) => m.id || m.name)
     .filter(Boolean)
-    .filter((id) => !/embed|whisper|tts|dall-e|moderation|image|rerank/i.test(String(id)));
+    .map((id) => String(id).replace(/^models\//, ''))
+    .filter((id) => !/embed|whisper|tts|dall-e|moderation|image|rerank|aqa|imagen|veo/i.test(id));
 }
 
-/** Siyahıdan ən uyğun modeli seçir (yeni versiya, flash/mini üstünlük). */
+/** Siyahıdan ən uyğun modeli seçir (yeni versiya, instruct/versatile üstünlük). */
 export function pickModel(ids, provider) {
   if (!Array.isArray(ids) || !ids.length) return '';
   const scored = ids.map((id) => {
@@ -161,13 +156,12 @@ export function pickModel(ids, provider) {
     let score = 0;
     const version = Number.parseFloat((name.match(/(\d+(?:\.\d+)?)/) || [])[1] || '0');
     if (Number.isFinite(version)) score += version * 10;
-    if (/flash/i.test(name)) score += 4;
-    if (/mini|chat|instruct/i.test(name)) score += 2;
-    if (/latest/i.test(name)) score += 3;
-    if (/pro/i.test(name) && provider === 'gemini') score += 1;
-    if (/lite/i.test(name)) score -= 1;
-    if (/preview|exp|alpha|beta|test|thinking/i.test(name)) score -= 6;
-    if (/embedding|vision|audio|tts|image/i.test(name)) score -= 20;
+    if (/instruct|versatile|chat/i.test(name)) score += 4;
+    if (/70b|72b|large|sonnet|gpt-4/i.test(name)) score += 3;
+    if (/8b|mini|small|lite/i.test(name)) score += 1;
+    if (/free/i.test(name)) score += 2;
+    if (/preview|exp|alpha|beta|test|thinking|reason/i.test(name)) score -= 6;
+    if (/embedding|vision|audio|tts|image|guard/i.test(name)) score -= 20;
     return { id: name, score };
   });
   scored.sort((a, b) => b.score - a.score);
@@ -195,15 +189,12 @@ function trimMessages(messages, budgetTokens, tools) {
     used += cost;
     tail.unshift(msg);
   }
-  // Alət cavabı tək qalmasın: başlanğıcdakı tool/assistant-tool_calls mesajlarını atırıq.
+  // Alət cavabı tək qalmasın.
   while (tail.length && (tail[0].role === 'tool' || (tail[0].role === 'assistant' && tail[0].tool_calls))) {
     tail.shift();
   }
   return [...system, ...tail];
 }
-
-const RETRY_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
-const MAX_HTTP_ATTEMPTS = 5;
 
 function pause(ms, signal) {
   return new Promise((resolve, reject) => {
@@ -219,17 +210,6 @@ function pause(ms, signal) {
   });
 }
 
-/** 402/429 cavabından gözləmə müddətini çıxarır (millisaniyə). */
-function retryWaitMs(status, body) {
-  const detail = String(body?.error?.message || body?.message || '');
-  const parsed = Number((detail.match(/retry after (\d+)\s*s/i) || [])[1] || 0);
-  if (parsed > 0) return Math.min(parsed * 1000 + 400, 6000);
-  if (status === 402) return 4000;
-  if (status === 429) return 4000;
-  return 0;
-}
-
-/** Sorğu üçün vaxt məhdudiyyəti — provayder cavab verməzsə spinner əbədi qalmasın. */
 async function fetchWithTimeout(url, init, signal, timeoutMs) {
   const ctrl = new AbortController();
   let timedOut = false;
@@ -259,140 +239,188 @@ async function fetchWithTimeout(url, init, signal, timeoutMs) {
   }
 }
 
-export async function chatRequest({ settings, messages, tools, signal, onWait, onModelChange }) {
-  const { cfg, url } = endpoint(settings);
-  const timeoutMs = Number(settings.requestTimeout) > 0 ? Number(settings.requestTimeout) : 15000;
-  // Gemini adətən 1–3 saniyədə cavab verir; 15 saniyə kifayətdir və uzun donmaların qarşısını alır.
-  const headers = { 'Content-Type': 'application/json' };
-  if (settings.apiKey) headers.Authorization = `Bearer ${settings.apiKey}`;
-  if (settings.provider === 'openrouter') {
-    headers['HTTP-Referer'] = location.origin;
-    headers['X-Title'] = 'JARVIS';
+function extractBody(text) {
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+  if (Array.isArray(body)) body = body[0] || null;
+  return body;
+}
+
+/**
+ * Bir chat sorğusu. Plan üzrə model/provayder seçir; limit, autentifikasiya,
+ * timeout və əlçatmazlıq hallarını fərqləndirib limitli fallback edir.
+ * Söhbət konteksti (messages) fallback zamanı dəyişmir.
+ */
+export async function chatRequest({ settings, messages, tools, task, signal, onWait, onRoute, sticky }) {
+  const plan = buildPlan({ settings, task, sticky });
+  if (!plan.length) {
+    throw Object.assign(new Error('İstifadə oluna bilən model tapılmadı.'), { kind: ERROR_KIND.BAD_REQUEST });
   }
 
   let budget = Number(settings.tokenBudget) > 0 ? Number(settings.tokenBudget) : 6000;
-  const payload = {
-    model: cfg.model,
-    messages: trimMessages(messages, budget, tools),
-    temperature: Number(settings.temperature ?? 0.75)
-  };
-  if (tools?.length) {
-    payload.tools = tools;
-    payload.tool_choice = 'auto';
+  const timeoutMs = Number(settings.requestTimeout) > 0 ? Number(settings.requestTimeout) : 20000;
+  const tried = [];
+  const failedAuth = new Set();   // eyni açar provayder daxilində təkrar sınanmır
+  let attempts = 0;
+  let lastError = null;
+  let lastKind = ERROR_KIND.UNKNOWN;
+
+  for (let index = 0; index < plan.length && attempts < MAX_ROUTE_ATTEMPTS; index++) {
+    const candidate = plan[index];
+    const provider = PROVIDERS[candidate.provider] || PROVIDERS.custom;
+    const key = keyForProvider(settings, candidate.provider);
+    if (provider.needsKey && !key) {
+      tried.push({ provider: candidate.provider, model: candidate.model, kind: 'no-key' });
+      continue;
+    }
+    if (failedAuth.has(candidate.provider)) continue;
+
+    let endpoint;
+    try {
+      endpoint = resolveEndpoint(settings, candidate.provider);
+    } catch (err) {
+      lastError = err;
+      lastKind = ERROR_KIND.BAD_REQUEST;
+      continue;
+    }
+
+    const headers = headersFor(settings, candidate.provider, key);
+    let innerAttempt = 0;
+
+    while (innerAttempt < 3 && attempts < MAX_ROUTE_ATTEMPTS) {
+      attempts += 1;
+      innerAttempt += 1;
+
+      const payload = {
+        model: candidate.model,
+        messages: trimMessages(messages, budget, tools),
+        temperature: Number(settings.temperature ?? 0.72)
+      };
+      if (tools?.length && provider.tools !== false) {
+        payload.tools = tools;
+        payload.tool_choice = 'auto';
+      }
+
+      let res = null;
+      let timedOut = false;
+      try {
+        const sent = await fetchWithTimeout(
+          endpoint.url,
+          { method: 'POST', headers, body: JSON.stringify(payload) },
+          signal,
+          timeoutMs
+        );
+        res = sent.res;
+        timedOut = sent.timedOut;
+      } catch (err) {
+        if (err.name === 'AbortError') throw err;
+        lastKind = ERROR_KIND.NETWORK;
+        lastError = Object.assign(new Error(plainError(lastKind)), { kind: lastKind, status: 0 });
+        const policy = retryPolicy(lastKind);
+        if (innerAttempt <= policy.retry) {
+          await pause(policy.wait(innerAttempt), signal);
+          continue;
+        }
+        break;
+      }
+
+      if (timedOut) {
+        lastKind = ERROR_KIND.TIMEOUT;
+        lastError = Object.assign(new Error(plainError(lastKind)), { kind: lastKind, status: 0, timeout: true });
+        const policy = retryPolicy(lastKind);
+        if (innerAttempt <= policy.retry) {
+          await pause(policy.wait(innerAttempt), signal);
+          continue;
+        }
+        break;
+      }
+
+      const text = await res.text();
+      const body = extractBody(text);
+
+      if (res.ok) {
+        if (!body) {
+          lastKind = ERROR_KIND.EMPTY;
+          lastError = Object.assign(new Error('Provayder boş cavab qaytardı.'), { kind: lastKind });
+          break;
+        }
+        const choice = body.choices?.[0];
+        const message = choice?.message || {};
+        const route = {
+          provider: candidate.provider,
+          providerLabel: provider.label,
+          model: candidate.model,
+          tier: candidate.tier,
+          reason: candidate.reason,
+          fallback: index > 0,
+          attempts,
+          tried
+        };
+        onRoute?.(route);
+        return {
+          content: typeof message.content === 'string' ? message.content : '',
+          toolCalls: (message.tool_calls || []).map((tc) => ({
+            id: tc.id,
+            name: tc.function?.name,
+            argsRaw: tc.function?.arguments || '{}'
+          })),
+          finishReason: choice?.finish_reason || null,
+          usage: body.usage || null,
+          route
+        };
+      }
+
+      lastKind = errorKind(res.status, body);
+      const label = provider.label;
+      lastError = Object.assign(new Error(plainError(lastKind, label)), {
+        kind: lastKind,
+        status: res.status,
+        provider: candidate.provider
+      });
+      tried.push({ provider: candidate.provider, model: candidate.model, kind: lastKind });
+
+      const policy = retryPolicy(lastKind);
+
+      if (lastKind === ERROR_KIND.AUTH) failedAuth.add(candidate.provider);
+
+      if (lastKind === ERROR_KIND.QUOTA) {
+        const detail = String(body?.error?.message || '');
+        const waitMatch = Number((detail.match(/retry after (\d+)\s*s/i) || [])[1] || 0);
+        const waitMs = waitMatch ? Math.min(waitMatch * 1000 + 400, 6000) : 2500;
+        onWait?.({ ms: waitMs, reason: lastKind });
+        await pause(waitMs, signal);
+        break;   // sonra növbəti model/provayder
+      }
+
+      if (lastKind === ERROR_KIND.TOO_LARGE) {
+        const nextBudget = Math.max(1200, Math.floor(budget * 0.6));
+        if (nextBudget < budget) {
+          budget = nextBudget;
+          await pause(250, signal);
+          continue;
+        }
+        break;
+      }
+
+      if (policy.retry && innerAttempt <= policy.retry) {
+        await pause(policy.wait(innerAttempt), signal);
+        continue;
+      }
+
+      break;   // auth / rate / not_found / bad_request / server → növbəti model
+    }
   }
 
-  let lastError = null;
-
-  // Hər modelin kvotası ayrıdır: limit dolanda avtomatik yüngül modelə keçirik.
-  const models = [...new Set([cfg.model, ...(cfg.fallbacks || [])].filter(Boolean))];
-  let modelIndex = 0;
-
-  // Pulsuz tier-lərdə 429/5xx (model overloaded) tez-tez olur — qısa fasilə ilə yenidən cəhd edirik.
-  for (let attempt = 0; attempt < MAX_HTTP_ATTEMPTS; attempt++) {
-    payload.model = models[modelIndex];
-    payload.messages = trimMessages(messages, budget, tools);
-
-    let res = null;
-    let timedOut = false;
-    try {
-      const sent = await fetchWithTimeout(
-        url,
-        { method: 'POST', headers, body: JSON.stringify(payload) },
-        signal,
-        timeoutMs
-      );
-      res = sent.res;
-      timedOut = sent.timedOut;
-    } catch (err) {
-      if (err.name === 'AbortError') throw err;
-      lastError = new Error('Şəbəkəyə qoşulmaq alınmadı. İnterneti yoxlayın və ya endpoint ünvanını düzəldin.');
-      lastError.status = 0;
-      if (attempt < MAX_HTTP_ATTEMPTS - 1) {
-        await pause(800 * (attempt + 1), signal);
-        continue;
-      }
-      throw lastError;
-    }
-
-    if (timedOut) {
-      lastError = new Error('Provayder cavab vermədi (vaxt bitdi). Yenidən cəhd edin.');
-      lastError.status = 0;
-      lastError.timeout = true;
-      // Timeout-da yalnız bir dəfə təkrar cəhd: istifadəçi 3 dəqiqə spinner görməsin.
-      if (attempt === 0) {
-        await pause(1200, signal);
-        continue;
-      }
-      throw lastError;
-    }
-
-    const text = await res.text();
-    let body = null;
-    try { body = text ? JSON.parse(text) : null; } catch { /* mətn cavabı */ }
-    // Gemini bəzən xətanı massiv içində qaytarır: [{ error: {...} }]
-    if (Array.isArray(body)) body = body[0] || null;
-
-    if (res.ok) {
-      if (!body) throw new Error('Provayder boş cavab qaytardı.');
-
-      const choice = body.choices?.[0];
-      const message = choice?.message || {};
-      const toolCalls = (message.tool_calls || []).map((tc) => ({
-        id: tc.id,
-        name: tc.function?.name,
-        argsRaw: tc.function?.arguments || '{}'
-      }));
-
-      return {
-        content: typeof message.content === 'string' ? message.content : '',
-        toolCalls,
-        finishReason: choice?.finish_reason || null,
-        usage: body.usage || null
-      };
-    }
-
-    lastError = new Error(errorMessage(res.status, body));
-    lastError.status = res.status;
-
-    // 402 (ödənişli limit): xəta göstərmək əvəzinə qısa gözləyib davam edirik.
-    const waitMs = res.status === 402 ? retryWaitMs(res.status, body) : 0;
-    if (waitMs && attempt < MAX_HTTP_ATTEMPTS - 1) {
-      onWait?.(waitMs);
-      await pause(waitMs, signal);
-      continue;
-    }
-
-    // 413: sorğu çox böyükdür — büdcəni kiçildib təkrar cəhd edirik.
-    if (res.status === 413) {
-      const nextBudget = Math.max(1200, Math.floor(budget * 0.6));
-      if (nextBudget < budget) {
-        budget = nextBudget;
-        await pause(300, signal);
-        continue;
-      }
-    }
-
-    // Model limiti / model tapılmadı / sorğu çox böyük → növbəti modeli sınayırıq (kvotalar ayrıdır).
-    if ((res.status === 429 || res.status === 404 || res.status === 413) && modelIndex < models.length - 1) {
-      modelIndex += 1;
-      onModelChange?.(models[modelIndex]);
-      await pause(400, signal);
-      continue;
-    }
-
-    if (RETRY_STATUSES.has(res.status) && attempt < MAX_HTTP_ATTEMPTS - 1) {
-      await pause(res.status === 429 ? 2400 : 1000 * (attempt + 1), signal);
-      continue;
-    }
+  if (lastError) {
+    if (!lastError.kind) lastError.kind = lastKind;
     throw lastError;
   }
-
-  throw lastError || new Error('Cavab alınmadı.');
+  throw Object.assign(new Error('Cavab alınmadı.'), { kind: lastKind });
 }
 
 /* ---------------- alət dövrü ---------------- */
 
-/** Alət nəticəsini insan dilinə çevirir (pulsuz rejimdə model əvəzinə biz yazırıq). */
+/** Alət nəticəsini insan dilinə çevirir (limit zamanı model əvəzinə biz yazırıq). */
 function formatToolOutput(name, out) {
   if (!out) return 'nəticə yoxdur';
   if (out.ok === false) return out.error || out.message || 'alınmadı';
@@ -428,13 +456,14 @@ function toolSummaryText(toolsUsed) {
   const lines = toolsUsed.slice(-3).map((t) => {
     const sentence = TOOL_SENTENCES[t.name];
     if (sentence) return sentence(t.result, t.args);
-    return `${t.name === 'get_weather' ? 'Hava' : TOOL_TITLES[t.name] || t.name}: ${formatToolOutput(t.name, t.result)}`;
+    return `${TOOL_TITLES[t.name] || t.name}: ${formatToolOutput(t.name, t.result)}`;
   });
-  return `${lines.join('\n')}\n\n(Açarsız rejimdə cavablar arasında təxminən 45 saniyə fasilə lazımdır.)`;
+  return lines.join('\n');
 }
 
 const TOOL_TITLES = {
   get_time: 'Vaxt',
+  get_weather: 'Hava',
   web_search: 'Axtarış',
   calculate: 'Hesablama',
   set_timer: 'Taymer',
@@ -457,28 +486,50 @@ function parseArgs(raw) {
 
 /**
  * Bir növbəni idarə edir: model → alətlər → model ... → yekun mətn.
- * @returns {{text: string, toolsUsed: Array, actions: Array, rawMessages: Array}}
+ * @returns {{text: string, toolsUsed: Array, actions: Array, rawMessages: Array, route: Object|null}}
  */
-export async function runTurn({ settings, messages, toolDefs, executeTool, onTool, onWait, onModelChange, signal }) {
+export async function runTurn({ settings, messages, toolDefs, executeTool, task, onTool, onWait, onRoute, onRouteChange, signal, sticky }) {
   const convo = [...messages];
   const toolsUsed = [];
   const actions = [];
   const allowedTools = new Set((toolDefs || []).map((t) => t?.function?.name).filter(Boolean));
+  const classified = task || classifyTask(messages[messages.length - 1]?.content, {});
+  let lastRoute = sticky || null;
+  let route = null;
+
+  const reportRoute = (next) => {
+    if (!next) return;
+    lastRoute = { provider: next.provider, model: next.model };
+    if (!route || route.provider !== next.provider || route.model !== next.model) {
+      route = next;
+      onRouteChange?.(next);
+    }
+    onRoute?.(next);
+  };
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     let result;
     try {
-      result = await chatRequest({ settings, messages: convo, tools: toolDefs, signal, onWait, onModelChange });
+      result = await chatRequest({
+        settings,
+        messages: convo,
+        tools: toolDefs,
+        task: classified,
+        signal,
+        onWait,
+        onRoute: reportRoute,
+        sticky: lastRoute
+      });
     } catch (err) {
-      // Pulsuz rejimdə limit alətdən sonra bitə bilər — əlimizdəki nəticəni istifadəçiyə veririk.
-      if (toolsUsed.length && (err.status === 402 || err.status === 429)) {
-        return { text: toolSummaryText(toolsUsed), toolsUsed, actions, rawMessages: convo };
+      // Limit alətdən sonra bitə bilər — əlimizdəki nəticəni istifadəçiyə veririk.
+      if (toolsUsed.length && (err.kind === ERROR_KIND.QUOTA || err.kind === ERROR_KIND.RATE)) {
+        return { text: toolSummaryText(toolsUsed), toolsUsed, actions, rawMessages: convo, route };
       }
       throw err;
     }
 
     if (!result.toolCalls.length) {
-      return { text: result.content.trim(), toolsUsed, actions, rawMessages: convo };
+      return { text: result.content.trim(), toolsUsed, actions, rawMessages: convo, route: result.route || route };
     }
 
     convo.push({
@@ -496,7 +547,6 @@ export async function runTurn({ settings, messages, toolDefs, executeTool, onToo
       let output;
 
       if (allowedTools.size && !allowedTools.has(call.name)) {
-        // Model uydurma alət adı çağıra bilər — onu düzgün siyahıyla geri qaytarırıq.
         output = { ok: false, error: `"${call.name}" aləti yoxdur. Mövcud alətlər: ${[...allowedTools].join(', ')}` };
       } else {
         try {
@@ -518,7 +568,6 @@ export async function runTurn({ settings, messages, toolDefs, executeTool, onToo
     }
   }
 
-  // Alət dövrü bitmədi — modeldən yekun cavab istəyirik.
   const final = await chatRequest({
     settings,
     messages: [
@@ -526,16 +575,19 @@ export async function runTurn({ settings, messages, toolDefs, executeTool, onToo
       { role: 'user', content: 'Alətlərin nəticələrinə əsasən istifadəçiyə qısa yekun cavab ver.' }
     ],
     tools: [],
+    task: classified,
     signal,
     onWait,
-    onModelChange
+    onRoute: reportRoute,
+    sticky: lastRoute
   });
 
   return {
     text: final.content.trim() || 'Alətləri işə saldım, amma yekun cavab formalaşmadı.',
     toolsUsed,
     actions,
-    rawMessages: convo
+    rawMessages: convo,
+    route: final.route || route
   };
 }
 
@@ -547,12 +599,12 @@ export function localFallback(input, { settings, profile }) {
 
   if (/^(salam|salaam|hey|hi|hello|necəsən|necesen)/.test(text.trim())) {
     const name = profile.name ? `, ${profile.name}` : '';
-    return `Salam${name}. Mən JARVIS-əm. Hazırda beynim qoşulmayıb. Tənzimləmələr → Beyin bölməsindən ya pulsuz rejimi (açarsız) seç, ya da API açarı əlavə et — sonra tam söhbət edə biləcəyik.`;
+    return `Salam${name}. Mən NOVA-yam. Hazırda beynim qoşulmayıb. Tənzimləmələr → Beyin bölməsindən provayder seçib API açarı əlavə et — sonra tam söhbət edə biləcəyik.`;
   }
 
   if (/saat|vaxt|tarix/.test(text)) {
     return `İndi saat ${formatAzTime(now)}, ${formatAzDate(now)}.`;
   }
 
-  return `Beyin hələ qoşulmayıb, ona görə bu suala düzgün cavab verə bilmirəm. Tənzimləmələr → Beyin bölməsindən “Pulsuz (açarsız)” rejimini seçin və ya Gemini açarı əlavə edin — ikisi də pulsuzdur.`;
+  return 'Beyin hələ qoşulmayıb, ona görə bu suala düzgün cavab verə bilmirəm. Tənzimləmələr → Beyin bölməsindən provayder seçin və API açarı əlavə edin.';
 }

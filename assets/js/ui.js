@@ -156,6 +156,7 @@ class UI {
     this.typingEl = null;
     this.viz = new Visualizer($('#viz'));
     this.viz.levelFn = () => this.levelProvider?.() ?? 0;
+    this.activeTab = 'brain';
   }
 
   boot() {
@@ -185,9 +186,8 @@ class UI {
   renderEmptyState() {
     this.transcript.innerHTML = `
       <div class="empty-state">
-        <strong>JARVIS hazırdır.</strong><br />
-        Danışmaq üçün mikrofonu basın, yazın və ya aşağıdakı əmrlərdən birini seçin.<br />
-        Sizi tanıyır, yadda saxlayır və cihazınızı idarə edir.
+        <strong>NOVA hazırdır.</strong><br />
+        Danışmaq üçün yazın, mikrofonu basın və ya aşağıdakı əmrlərdən birini seçin.
       </div>`;
   }
 
@@ -198,7 +198,7 @@ class UI {
 
     const head = document.createElement('div');
     head.className = 'msg-head';
-    const label = role === 'user' ? 'Siz' : role === 'assistant' ? 'JARVIS' : role === 'tool' ? 'Alət' : 'Sistem';
+    const label = role === 'user' ? 'Siz' : role === 'assistant' ? 'NOVA' : role === 'tool' ? 'Alət' : 'Sistem';
     head.innerHTML = `<span class="msg-dot"></span><span>${label}</span>`;
 
     const body = document.createElement('div');
@@ -257,10 +257,10 @@ class UI {
   showTyping() {
     if (this.typingEl) return;
     const wrap = document.createElement('div');
-    wrap.className = 'msg jarvis';
+    wrap.className = 'msg jarvis typing-msg';
     wrap.innerHTML = `
-      <div class="msg-head"><span class="msg-dot"></span><span>JARVIS</span></div>
-      <div class="msg-body"><span class="typing"><i></i><i></i><i></i></span></div>`;
+      <div class="msg-head"><span class="msg-dot"></span><span>NOVA</span></div>
+      <div class="msg-body"><span class="typing-label">NOVA düşünür</span><span class="typing"><i></i><i></i><i></i></span></div>`;
     this.typingEl = wrap;
     this.transcript.appendChild(wrap);
     this.scrollToBottom();
@@ -407,7 +407,7 @@ class UI {
     factsList.innerHTML = state.facts.length
       ? state.facts.map((f) => `
         <li><span>${esc(f.text)}</span><button data-fact="${f.id}" aria-label="Sil">×</button></li>`).join('')
-      : '<li class="mem-empty">Hələ xatirə yoxdur. JARVIS söhbət zamanı özü yadda saxlayacaq.</li>';
+      : '<li class="mem-empty">Hələ xatirə yoxdur. NOVA söhbət zamanı özü yadda saxlayacaq.</li>';
 
     notesList.innerHTML = state.notes.length
       ? state.notes.map((n) => `
@@ -425,8 +425,71 @@ class UI {
     if (interests) interests.value = (profile.interests || []).join(', ');
   }
 
+  /* ---- status kartı ---- */
+  renderStatus(info = {}) {
+    const set = (sel, value) => {
+      const el = $(sel);
+      if (el) el.textContent = value ?? '—';
+    };
+    set('#status-model', info.model);
+    set('#status-provider', info.provider);
+    set('#status-api', info.api);
+    set('#status-memory', info.memory);
+    set('#status-drive', info.drive);
+    set('#status-sync', info.sync);
+    const strip = $('#settings-status-text');
+    if (strip) {
+      strip.textContent = `${info.provider || '—'} · ${info.model || 'avtomatik'} · API: ${info.api || '—'}`;
+    }
+  }
+
+  /* ---- diaqnostika ---- */
+  renderDiagnostics(entries = []) {
+    const list = $('#diag-list');
+    const count = $('#diag-count');
+    if (count) count.textContent = String(entries.length);
+    if (!list) return;
+    if (!entries.length) {
+      list.innerHTML = '<li class="diag-empty">Hələ texniki hadisə yoxdur.</li>';
+      return;
+    }
+    const label = {
+      turn_start: 'sorğu',
+      model_route: 'model',
+      turn_error: 'xəta',
+      wait: 'limit',
+      tool: 'alət',
+      tool_failed: 'alət xətası',
+      models_fetched: 'model siyahısı',
+      models_error: 'model xətası',
+      settings_saved: 'tənzimləmə',
+      drive_error: 'drive xətası',
+      drive_merge: 'sinxron',
+      drive_sync_clean: 'sinxron',
+      import: 'bərpa',
+      export_native: 'ixrac',
+      export_blob: 'ixrac'
+    };
+    list.innerHTML = entries.slice(-40).reverse().map((e) => {
+      const time = new Date(Number(e.ts || 0));
+      const hh = String(time.getHours()).padStart(2, '0');
+      const mm = String(time.getMinutes()).padStart(2, '0');
+      const meta = e.meta ? Object.entries(e.meta).map(([k, v]) => `${k}=${v}`).join(' · ') : '';
+      return `<li><span class="diag-time">${hh}:${mm}</span><span class="diag-event">${esc(label[e.event] || e.event)}</span><span class="diag-meta">${esc(meta)}</span></li>`;
+    }).join('');
+  }
+
+  /* ---- tənzimləmə bölmələri ---- */
+  showTab(name) {
+    if (!name) return;
+    this.activeTab = name;
+    for (const tab of $$('.tab')) tab.classList.toggle('active', tab.dataset.tab === name);
+    for (const panel of $$('.tab-panel')) panel.classList.toggle('active', panel.dataset.panel === name);
+  }
+
   /* ---- tənzimləmələr ---- */
   openSettings(settings) {
+    this.showTab('brain');
     $('#st-provider').value = settings.provider;
     $('#st-key').value = settings.apiKey || '';
     $('#st-model').value = settings.model || '';

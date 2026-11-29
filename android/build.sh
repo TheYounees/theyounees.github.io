@@ -24,9 +24,11 @@ if [ "$MODE" = "release" ]; then
     echo "Nümunə: VERSION_CODE=<kod> VERSION_NAME=<ad> bash android/build.sh release" >&2
     exit 1
   fi
+  REPLACE_VERSION=(--replace-version)
 else
   VERSION_CODE="${VERSION_CODE:-2}"
   VERSION_NAME="${VERSION_NAME:-1.1}"
+  REPLACE_VERSION=()
 fi
 
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -99,6 +101,7 @@ echo "== 4/7 APK skeleti =="
   --target-sdk-version 34 \
   --version-code "$VERSION_CODE" \
   --version-name "$VERSION_NAME" \
+  "${REPLACE_VERSION[@]}" \
   --auto-add-overlay
 
 echo "== 5/7 Java → DEX (optimallaşdırılmış) =="

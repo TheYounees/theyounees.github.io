@@ -325,7 +325,7 @@ function setTimer({ minutes, seconds, label }) {
     const body = `${name} bitdi.`;
     try {
       if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification('JARVIS', { body, icon: 'assets/icon.svg' });
+        new Notification('NOVA', { body, icon: 'assets/icon.svg' });
       }
     } catch { /* bildiriş dəstəklənmir */ }
     navigator.vibrate?.([180, 90, 180]);
@@ -591,14 +591,14 @@ async function deviceAction(args) {
 
     case 'notify': {
       if (has('notify')) {
-        try { bridge.notify('JARVIS', message || target || 'Bildiriş'); return ok({ message: 'Bildiriş göndərildi.' }); }
+        try { bridge.notify('NOVA', message || target || 'Bildiriş'); return ok({ message: 'Bildiriş göndərildi.' }); }
         catch { /* brauzerə keç */ }
       }
       if (!('Notification' in window)) return fail('Bu brauzer bildirişləri dəstəkləmir.');
       let perm = Notification.permission;
       if (perm === 'default') perm = await Notification.requestPermission();
       if (perm !== 'granted') return fail('Bildiriş icazəsi verilmədi.');
-      new Notification('JARVIS', { body: message || target || 'Bildiriş', icon: 'assets/icon.svg' });
+      new Notification('NOVA', { body: message || target || 'Bildiriş', icon: 'assets/icon.svg' });
       return ok({ message: 'Bildiriş göndərildi.' });
     }
 
@@ -687,12 +687,12 @@ async function deviceAction(args) {
 
     case 'share': {
       if (has('share')) {
-        try { bridge.share(message || target || 'JARVIS'); return ok({ message: 'Paylaşma pəncərəsi açıldı.' }); }
+        try { bridge.share(message || target || 'NOVA'); return ok({ message: 'Paylaşma pəncərəsi açıldı.' }); }
         catch { /* brauzerə keç */ }
       }
       if (!navigator.share) return fail('Paylaşma bu brauzerdə dəstəklənmir.');
       try {
-        await navigator.share({ title: 'JARVIS', text: message || target || 'JARVIS' });
+        await navigator.share({ title: 'NOVA', text: message || target || 'NOVA' });
         return ok({ message: 'Paylaşma pəncərəsi açıldı.' });
       } catch {
         return fail('Paylaşma ləğv edildi.');
@@ -774,7 +774,7 @@ export async function executeTool(name, args = {}) {
         .slice(0, 8)
         .map((f) => f.text);
       const messages = store.searchArchive(q, 6).map((m) => ({
-        kim: m.role === 'user' ? 'istifadəçi' : 'JARVIS',
+        kim: m.role === 'user' ? 'istifadəçi' : 'NOVA',
         mətn: m.content.slice(0, 400)
       }));
       return ok({ xatirələr: facts, keçmiş_söhbətlər: messages });

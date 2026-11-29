@@ -4,8 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#05080c" />
-<meta name="description" content="JARVIS — Azərbaycan dilində danışan şəxsi süni intellekt köməkçisi." />
-<title>JARVIS — Şəxsi köməkçi</title>
+<meta name="description" content="NOVA — Azərbaycan dilində danışan, yaddaşı olan və cihazı idarə edən şəxsi süni intellekt köməkçisi." />
+<title>NOVA — Şəxsi köməkçi</title>
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="assets/icon.svg" />
@@ -25,7 +25,6 @@
 </script>
 </head>
 <body>
-<!-- Narahat olmayın: bu düymələr yuxarı sağ küncdə, kiçik ölçüdə görünür -->
 <div class="app" id="app">
 
   <header class="hud">
@@ -36,7 +35,7 @@
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"></span>
       <div class="brand-text">
-        <h1>JARVIS</h1>
+        <h1>NOVA</h1>
         <p id="status-text">Sistem hazırlanır…</p>
       </div>
     </div>
@@ -45,7 +44,7 @@
       <button class="icon-btn" id="btn-mute" aria-label="Səsi aç/bağla" title="Səs">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z" /><path d="M16 9c1.3 1 1.3 5 0 6" /><path d="M19 6c2.6 2.2 2.6 9.8 0 12" /></svg>
       </button>
-      <button class="icon-btn" id="btn-wake" aria-label="Oyanma sözü rejimi" title="“Jarvis” oyanma sözü">
+      <button class="icon-btn" id="btn-wake" aria-label="Oyanma sözü rejimi" title="“Nova” oyanma sözü">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M4.5 8a9 9 0 0 0 0 8M7.5 9.5a6 6 0 0 0 0 5M19.5 8a9 9 0 0 1 0 8M16.5 9.5a6 6 0 0 1 0 5" /></svg>
       </button>
       <button class="icon-btn" id="btn-settings" aria-label="Tənzimləmələr" title="Tənzimləmələr">
@@ -57,12 +56,12 @@
   <main class="stage">
     <div class="core-wrap">
       <div class="core" id="core" data-state="idle">
-        <canvas id="viz" width="360" height="360" aria-hidden="true"></canvas>
+        <canvas id="viz" width="220" height="220" aria-hidden="true"></canvas>
         <div class="core-ring ring-a" aria-hidden="true"></div>
         <div class="core-ring ring-b" aria-hidden="true"></div>
         <div class="core-orb" aria-hidden="true"></div>
       </div>
-      <p class="core-caption" id="core-caption">Sistem onlayn</p>
+      <p class="core-caption" id="core-caption">Hazırdır</p>
     </div>
 
     <div class="transcript" id="transcript" aria-live="polite"></div>
@@ -83,7 +82,7 @@
       </button>
       <input type="file" id="file-input" accept="image/*" hidden />
 
-      <textarea id="input" rows="1" placeholder="JARVIS-ə yazın və ya mikrofonu basın…" enterkeyhint="send"></textarea>
+      <textarea id="input" rows="1" placeholder="NOVA-ya yazın…" enterkeyhint="send"></textarea>
 
       <button class="icon-btn mic" id="btn-mic" aria-label="Danışmaq" title="Danışmaq">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></svg>
@@ -93,20 +92,32 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 8 6 8-16-8Z" /></svg>
       </button>
     </div>
-    <p class="composer-hint">Enter — göndər · Shift+Enter — yeni sətir · Mikrofon canlı nitqi tanıyır</p>
   </footer>
 </div>
 
 <!-- Yaddaş / profil paneli -->
 <aside class="drawer" id="drawer" aria-hidden="true">
   <div class="drawer-head">
-    <h2>Yaddaş</h2>
+    <h2>NOVA</h2>
     <button class="icon-btn" id="btn-drawer-close" aria-label="Bağla">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
     </button>
   </div>
 
   <div class="drawer-body">
+    <section class="card status-card">
+      <h3>Sistem vəziyyəti</h3>
+      <ul class="status-list">
+        <li><span>Model</span><b id="status-model">—</b></li>
+        <li><span>Provayder</span><b id="status-provider">—</b></li>
+        <li><span>API</span><b id="status-api">—</b></li>
+        <li><span>Yaddaş</span><b id="status-memory">—</b></li>
+        <li><span>Drive</span><b id="status-drive">—</b></li>
+        <li><span>Son sinxron</span><b id="status-sync">—</b></li>
+      </ul>
+      <button class="btn small ghost wide" id="status-open-settings" type="button">Tənzimləmələr</button>
+    </section>
+
     <section class="card">
       <h3>Söhbətlər <button class="btn small" id="chat-new" style="float:right">+ Yeni</button></h3>
       <ul class="chat-list" id="chat-list"></ul>
@@ -117,7 +128,7 @@
       <div class="field"><label for="pf-name">Ad</label><input id="pf-name" type="text" autocomplete="name" placeholder="Adınız" /></div>
       <div class="field"><label for="pf-city">Şəhər</label><input id="pf-city" type="text" placeholder="Bakı" /></div>
       <div class="field"><label for="pf-interests">Maraqlar (vergüllə)</label><input id="pf-interests" type="text" placeholder="proqramlaşdırma, futbol, astronomiya" /></div>
-      <div class="field"><label for="pf-about">Qeyd</label><textarea id="pf-about" rows="2" placeholder="JARVIS sizin haqqınızda nə bilməlidir?"></textarea></div>
+      <div class="field"><label for="pf-about">Qeyd</label><textarea id="pf-about" rows="2" placeholder="NOVA sizin haqqınızda nə bilməlidir?"></textarea></div>
       <button class="btn primary" id="pf-save">Yadda saxla</button>
     </section>
 
@@ -133,26 +144,39 @@
     <section class="card">
       <h3>Qeydlər</h3>
       <ul class="mem-list" id="notes-list"></ul>
-      <p class="hint">Qeydləri JARVIS-dən xahiş edərək də yarada bilərsiniz.</p>
+      <p class="hint">Qeydləri NOVA-dan xahiş edərək də yarada bilərsiniz.</p>
     </section>
 
     <section class="card">
       <h3>Cihaz imkanları</h3>
       <ul class="cap-list" id="cap-list"></ul>
-      <p class="hint">Bəzi imkanlar brauzerdən asılıdır. Dəstəklənmirsə, JARVIS bunu açıq deyəcək.</p>
     </section>
 
     <section class="card">
-      <h3>Məlumat</h3>
-      <p class="hint">Bütün yaddaş bu cihazın brauzerində (localStorage) saxlanılır. Serverə heç nə göndərilmir.</p>
+      <h3>Buraxılış</h3>
+      <p class="hint">Versiya <b id="release-version">3.2</b> · <span id="release-date">2026-11-29</span></p>
       <p class="hint" id="app-version"></p>
-      <a class="btn small" id="apk-download" href="jarvis-release.apk" download hidden>APK-nı yüklə (102 KB)</a>
+      <p class="hint hidden" id="release-sha-line">APK SHA-256: <code id="release-sha"></code></p>
+      <a class="btn small" id="apk-download" href="jarvis-release.apk" download>APK-nı yüklə</a>
+      <details class="sub-card">
+        <summary>3.2 dəyişiklikləri</summary>
+        <ul class="hint release-notes">
+          <li>NOVA brendinqi; köhnə ad yalnız uyğunluq üçün package ID-də qaldı.</li>
+          <li>Model router: tapşırığın mürəkkəbliyinə görə model, xəta növünə görə limitli fallback.</li>
+          <li>Gemini çıxarıldı; Groq standart provayderdir.</li>
+          <li>Söhbət ekranı təmizləndi — texniki hadisələr diaqnostikaya köçürüldü.</li>
+          <li>Yığcam interfeys, bölmələrə ayrılmış tənzimləmələr və sistem statusu.</li>
+          <li>Google Drive ikiistiqamətli birləşdirmə, tombstone və sinxron öncəsi surət.</li>
+          <li>APK-da JSON ehtiyat nüsxəsi və bərpa native fayl seçicisi ilə.</li>
+        </ul>
+      </details>
       <div class="btn-row">
         <button class="btn small" id="data-export">İxrac et</button>
         <button class="btn small" id="data-import">İmport et</button>
         <button class="btn small danger" id="data-clear">Söhbəti təmizlə</button>
       </div>
-      <input type="file" id="import-file" accept="application/json" hidden />
+      <input type="file" id="import-file" accept="application/json,.json,text/plain" hidden />
+      <p class="hint">Bütün yaddaş bu cihazda saxlanılır. API açarları ixrac faylına yazılmır.</p>
     </section>
   </div>
 </aside>
@@ -160,67 +184,113 @@
 
 <!-- Tənzimləmələr -->
 <div class="overlay" id="settings-modal" hidden>
-  <div class="panel modal">
+  <div class="panel modal settings-panel">
     <div class="panel-head">
       <h2>Tənzimləmələr</h2>
       <button class="icon-btn" id="settings-close" aria-label="Bağla">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
       </button>
     </div>
+
+    <div class="status-strip" id="settings-status">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="settings-status-text">Model yoxlanılır…</span>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="brain" role="tab" type="button">Beyin</button>
+      <button class="tab" data-tab="voice" role="tab" type="button">Səs</button>
+      <button class="tab" data-tab="device" role="tab" type="button" id="tab-device">Cihaz</button>
+      <button class="tab" data-tab="data" role="tab" type="button">Yaddaş</button>
+    </div>
+
     <div class="panel-body">
-      <h3>Beyin</h3>
-      <div class="field"><label for="st-provider">Provayder</label><select id="st-provider"></select></div>
-      <div class="field"><label for="st-key">API açarı</label><input id="st-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza… / sk-…" /></div>
-      <div class="field">
-        <label for="st-model">Model</label>
-        <div class="model-row">
-          <input id="st-model" type="text" list="model-options" spellcheck="false" placeholder="gemini-3.8-flash" />
-          <button class="btn small" id="st-model-fetch" type="button" title="Provayderdən model siyahısını çək">Gətir</button>
+      <section class="tab-panel active" data-panel="brain">
+        <div class="field"><label for="st-provider">Provayder</label><select id="st-provider"></select></div>
+        <div class="field"><label for="st-key">API açarı</label><input id="st-key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_… / sk-…" /></div>
+        <div class="field">
+          <label for="st-model">Model (boş = avtomatik seçim)</label>
+          <div class="model-row">
+            <input id="st-model" type="text" list="model-options" spellcheck="false" placeholder="avtomatik" />
+            <button class="btn small" id="st-model-fetch" type="button" title="Provayderdən model siyahısını çək">Gətir</button>
+          </div>
+          <datalist id="model-options"></datalist>
         </div>
-        <datalist id="model-options"></datalist>
-      </div>
-      <div class="field"><label for="st-base">Baza URL (istəyə bağlı)</label><input id="st-base" type="text" spellcheck="false" placeholder="https://…/v1" /></div>
-      <p class="hint" id="st-hint">Açar yalnız bu brauzerdə saxlanılır və birbaşa provayderə göndərilir. Ollama üçün açar lazım deyil.</p>
+        <div class="field"><label for="st-base">Baza URL (istəyə bağlı)</label><input id="st-base" type="text" spellcheck="false" placeholder="https://…/v1" /></div>
+        <p class="hint" id="st-hint">Açar yalnız bu cihazda saxlanılır və birbaşa provayderə göndərilir.</p>
 
-      <h3>Səs</h3>
-      <div class="field"><label for="st-voice">Səs</label><select id="st-voice"></select></div>
-      <div class="field two">
-        <div><label for="st-rate">Sürət <span id="rate-val">1.0</span></label><input id="st-rate" type="range" min="0.6" max="1.5" step="0.05" /></div>
-        <div><label for="st-pitch">Ton <span id="pitch-val">0.9</span></label><input id="st-pitch" type="range" min="0.5" max="1.5" step="0.05" /></div>
-      </div>
-      <label class="switch"><input type="checkbox" id="st-speak" /><span>JARVIS cavabları səslə desin</span></label>
-      <label class="switch"><input type="checkbox" id="st-wake" /><span>“Jarvis” oyanma sözü ilə dinləmə</span></label>
+        <details class="sub-card">
+          <summary>Ehtiyat provayder açarları</summary>
+          <p class="hint">Açar əlavə etsəniz, əsas provayder limitə düşəndə NOVA konteksti itirmədən həmin provayderə keçir.</p>
+          <div class="field"><label for="st-key-groq">Groq</label><input id="st-key-groq" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" /></div>
+          <div class="field"><label for="st-key-openai">OpenAI</label><input id="st-key-openai" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" /></div>
+          <div class="field"><label for="st-key-openrouter">OpenRouter</label><input id="st-key-openrouter" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-…" /></div>
+        </details>
 
-      <h3>Axtarış</h3>
-      <div class="field"><label for="st-search">Tavily API açarı (istəyə bağlı)</label><input id="st-search" type="password" autocomplete="off" spellcheck="false" placeholder="tvly-…" /></div>
-      <p class="hint">Açar olmadan JARVIS Vikipediya vasitəsilə axtarış edir.</p>
+        <p class="hint">Model adındakı “openai/” prefiksi provayderi göstərmir: sorğu seçilmiş provayderin endpoint-inə və açarına gedir.</p>
+      </section>
 
-      <div id="native-tools">
-      <h3>İcazələr və asistan</h3>
-      <div class="btn-row">
-        <button class="btn small" id="btn-perms" type="button">İcazələri ver</button>
-        <button class="btn small" id="btn-assistant" type="button">Rəqəmsal asistan et</button>
-        <button class="btn small ghost" id="btn-overlay" type="button">Üst qat icazəsi</button>
-        <button class="btn small ghost" id="btn-assistant-settings" type="button">Asistan ayarları</button>
-      </div>
-      <p class="hint" id="assistant-status">Yoxlanılır…</p>
-      <p class="hint">Asistan edildikdən sonra telefonun “Varsayılan dijital asistan” siyahısında JARVIS görünəcək. Bəzi telefonlarda əlavə olaraq “Üst qat icazəsi” lazımdır ki, arxa planda “Jarvis” deyəndə tətbiq özü açılsın.</p>
+      <section class="tab-panel" data-panel="voice">
+        <div class="field"><label for="st-voice">Səs</label><select id="st-voice"></select></div>
+        <div class="field two">
+          <div><label for="st-rate">Sürət <span id="rate-val">1.0</span></label><input id="st-rate" type="range" min="0.6" max="1.5" step="0.05" /></div>
+          <div><label for="st-pitch">Ton <span id="pitch-val">0.9</span></label><input id="st-pitch" type="range" min="0.5" max="1.5" step="0.05" /></div>
+        </div>
+        <label class="switch"><input type="checkbox" id="st-speak" /><span>NOVA cavabları səslə desin</span></label>
+        <label class="switch"><input type="checkbox" id="st-wake" /><span>“Nova” oyanma sözü ilə dinləmə</span></label>
+        <h3>Axtarış</h3>
+        <div class="field"><label for="st-search">Tavily API açarı (istəyə bağlı)</label><input id="st-search" type="password" autocomplete="off" spellcheck="false" placeholder="tvly-…" /></div>
+        <p class="hint">Açar olmadan NOVA Vikipediya vasitəsilə axtarış edir.</p>
+      </section>
 
-      </div>
+      <section class="tab-panel" data-panel="device">
+        <div id="native-tools">
+          <h3>İcazələr və asistan</h3>
+          <div class="btn-row">
+            <button class="btn small" id="btn-perms" type="button">İcazələri ver</button>
+            <button class="btn small" id="btn-assistant" type="button">Rəqəmsal asistan et</button>
+            <button class="btn small ghost" id="btn-overlay" type="button">Üst qat icazəsi</button>
+            <button class="btn small ghost" id="btn-assistant-settings" type="button">Asistan ayarları</button>
+          </div>
+          <p class="hint" id="assistant-status">Yoxlanılır…</p>
+        </div>
+        <p class="hint">Cihaz əmrləri yalnız APK-da tam işləyir. Brauzerdə fənər və bildiriş kimi imkanlar məhduddur.</p>
+      </section>
 
-      <h3>Google Drive sinxronizasiyası (istəyə bağlı)</h3>
-      <div class="field"><label for="st-drive-client">Google OAuth Client ID</label><input id="st-drive-client" type="text" autocomplete="off" spellcheck="false" placeholder="….apps.googleusercontent.com" /></div>
-      <div class="field"><label for="st-drive-secret">Google OAuth Client secret</label><input id="st-drive-secret" type="password" autocomplete="off" spellcheck="false" placeholder="GOCSPX-…" /></div>
-      <p class="hint">Google Cloud Console → Credentials → OAuth 2.0 Client ID (Web application). Authorized JavaScript origins-ə sayt ünvanını əlavə edin. Google PKCE olsa da client secret tələb edir — Console → OAuth client → Client secret.</p>
-      <p class="hint">Bu cihaz üçün redirect URI (Google Console-a əlavə edin): <code id="st-drive-redirect">…</code></p>
-      <div class="btn-row">
-        <button class="btn small" id="st-drive-connect" type="button">Google Drive bağla</button>
-        <button class="btn small" id="st-drive-sync" type="button">Sinxronlaşdır</button>
-        <button class="btn small danger" id="st-drive-disconnect" type="button">Bağlantını kəs</button>
-      </div>
-      <p class="hint" id="st-drive-status">Google Drive qoşulmayıb.</p>
+      <section class="tab-panel" data-panel="data">
+        <h3>Google Drive sinxronizasiyası</h3>
+        <div class="field"><label for="st-drive-client">Google OAuth Client ID</label><input id="st-drive-client" type="text" autocomplete="off" spellcheck="false" placeholder="….apps.googleusercontent.com" /></div>
+        <div class="field"><label for="st-drive-secret">Google OAuth Client secret</label><input id="st-drive-secret" type="password" autocomplete="off" spellcheck="false" placeholder="GOCSPX-…" /></div>
+        <p class="hint">Google Cloud Console → Credentials → OAuth 2.0 Client ID (Web application). Google PKCE olsa da client secret tələb edir.</p>
+        <p class="hint">Redirect URI (Google Console-a əlavə edin): <code id="st-drive-redirect">…</code></p>
+        <div class="btn-row">
+          <button class="btn small" id="st-drive-connect" type="button">Google Drive bağla</button>
+          <button class="btn small" id="st-drive-sync" type="button">Sinxronlaşdır</button>
+          <button class="btn small danger" id="st-drive-disconnect" type="button">Bağlantını kəs</button>
+        </div>
+        <p class="hint" id="st-drive-status">Google Drive qoşulmayıb.</p>
+        <p class="hint" id="st-drive-last"></p>
 
-      <div class="btn-row end">
+        <h3>Yaddaşın qorunması</h3>
+        <p class="hint">Hər sinxronizasiyadan əvvəl lokal surət saxlanılır. Silinmiş söhbətlər başqa cihazdan geri qayıtmır.</p>
+        <div class="btn-row">
+          <button class="btn small" id="data-export-2" type="button">Ehtiyat nüsxə (JSON)</button>
+          <button class="btn small" id="data-import-2" type="button">Ehtiyatdan bərpa</button>
+        </div>
+
+        <h3>Diaqnostika</h3>
+        <details class="sub-card" id="diag-box">
+          <summary>Texniki hadisələr <span class="count" id="diag-count">0</span></summary>
+          <p class="hint">Model dəyişiklikləri, limitlər və alət xətaları burada görünür — söhbət ekranına yazılmır.</p>
+          <ul class="diag-list" id="diag-list"></ul>
+          <button class="btn small ghost" id="diag-clear" type="button">Təmizlə</button>
+        </details>
+
+        <h3>Təhlükəsizlik</h3>
+        <p class="hint">Özünü təkmilləşdirmə <b id="evolution-state">söndürülüb</b>. Kill switch və rollback mexanizmi qorunur; heç bir dəyişiklik istifadəçi təsdiqi olmadan tətbiq edilmir.</p>
+      </section>
+
+      <div class="btn-row end sticky-actions">
         <button class="btn" id="settings-cancel">Ləğv et</button>
         <button class="btn ghost" id="btn-logout" type="button">Çıxış</button>
         <button class="btn primary" id="settings-save">Yadda saxla</button>
@@ -233,7 +303,7 @@
 <div class="overlay" id="auth-gate" style="z-index:95">
   <div class="panel modal intro">
     <div class="intro-orb" aria-hidden="true"></div>
-    <h2>JARVIS girişi</h2>
+    <h2>NOVA girişi</h2>
     <p class="lead">Davam etmək üçün istifadəçi adı və şifrə lazımdır.</p>
     <div class="field"><label for="auth-user">İstifadəçi adı</label><input id="auth-user" type="text" autocomplete="username" spellcheck="false" /></div>
     <div class="field"><label for="auth-pass">Şifrə</label><input id="auth-pass" type="password" autocomplete="current-password" /></div>
@@ -247,17 +317,17 @@
 <div class="overlay" id="onboarding" hidden>
   <div class="panel modal intro">
     <div class="intro-orb" aria-hidden="true"></div>
-    <h2>Salam. Mən JARVIS-əm.</h2>
+    <h2>Salam. Mən NOVA-yam.</h2>
     <p class="lead">Şəxsi köməkçiniz. Başlamaq üçün bir neçə saniyə lazımdır.</p>
 
     <div class="field"><label for="ob-name">Adınız nədir?</label><input id="ob-name" type="text" autocomplete="name" placeholder="Məsələn: Elvin" /></div>
     <div class="field"><label for="ob-provider">Beyin (provayder)</label><select id="ob-provider"></select></div>
-    <div class="field"><label for="ob-key">API açarı</label><input id="ob-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza… / sk-…" /></div>
-    <p class="hint" id="ob-hint">Açar yalnız bu cihazda qalır. Gemini üçün pulsuz açar: aistudio.google.com/apikey</p>
+    <div class="field"><label for="ob-key">API açarı</label><input id="ob-key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_… / sk-…" /></div>
+    <p class="hint" id="ob-hint">Açar yalnız bu cihazda qalır. Groq üçün pulsuz açar: console.groq.com/keys</p>
 
-    <button class="btn primary wide" id="ob-start">JARVIS-i işə sal</button>
+    <button class="btn primary wide" id="ob-start">NOVA-nı işə sal</button>
     <button class="btn ghost wide" id="ob-skip">Açarı sonra əlavə edəcəm</button>
-    <p class="hint center">Danışıq üçün mikrofon icazəsi, səs üçün brauzerin nitq sintezi istifadə olunur.</p>
+    <p class="hint center">Danışıq üçün mikrofon icazəsi, səs üçün cihazın nitq sintezi istifadə olunur.</p>
   </div>
 </div>
 

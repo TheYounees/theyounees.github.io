@@ -1,6 +1,6 @@
-/* JARVIS service worker — yalnız tətbiq qabığını keşləyir.
+/* NOVA service worker — yalnız tətbiq qabığını keşləyir.
    API sorğuları heç vaxt keşlənmir, şəxsi məlumat diskə yazılmır. */
-const CACHE = 'jarvis-shell-v5';
+const CACHE = 'nova-shell-v7';
 const SHELL = [
   './',
   './index.html',
@@ -15,7 +15,8 @@ const SHELL = [
   './assets/js/voice.js',
   './assets/js/ui.js',
   './assets/js/commands.js',
-  './assets/js/drive.js'
+  './assets/js/drive.js',
+  './assets/js/router.js'
 ];
 
 self.addEventListener('install', (event) => {

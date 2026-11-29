@@ -1,15 +1,20 @@
-/* Google Drive sinxronizasiyası (istəyə bağlı).
+/* NOVA — Google Drive sinxronizasiyası (istəyə bağlı).
    İstifadəçi öz Google Cloud OAuth client ID-sini tənzimləmələrdə daxil edir.
    OAuth PKCE + client secret ilə token alınır (Google secret-i PKCE-də də tələb edir).
-   Yaddaş Google Drive
-   appDataFolder-də "jarvis.state.v2.json" faylında saxlanılır. */
+   Yaddaş Drive-da NOVA qovluğunda 4 JSON faylı kimi saxlanılır; sinxronizasiya
+   ikiistiqamətlidir: heç bir tərəf digərini kor-koranə əvəz etmir. */
+
+import { mergeStates } from './store.js';
 
 const TOKEN_KEY = 'jarvis.drive.token';
 const CLIENT_KEY = 'jarvis.drive.clientId';
 const SECRET_KEY = 'jarvis.drive.clientSecret';
 const STATE_KEY = 'jarvis.drive.state';
 const VERIFIER_KEY = 'jarvis.drive.verifier';
+/* Qovluq adı dəyişməz: mövcud istifadəçi məlumatları həmin qovluqdadır. */
 const FOLDER_NAME = 'JARVIS';
+const SYNC_META_KEY = 'jarvis.drive.meta';
+const PRE_SYNC_KEY = 'jarvis.state.v3.pre-sync';
 const FILES = { profile: 'profil.json', chats: 'sohbetler.json', settings: 'ayarlar.json', notes: 'qeydler.json' };
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 
@@ -31,21 +36,25 @@ async function sha256(text) {
   return crypto.subtle.digest('SHA-256', data);
 }
 
-function mergeRemote(local, remote) {
-  const settings = { ...(local.settings || {}), ...(remote.settings || {}) };
-  // API açarı və client secret yalnız cihazda qalır.
-  settings.apiKey = local.settings?.apiKey || '';
-  settings.driveClientSecret = local.settings?.driveClientSecret || '';
-  return {
-    ...local,
-    profile: { ...(local.profile || {}), ...(remote.profile || {}) },
-    facts: (remote.facts && remote.facts.length) ? remote.facts : (local.facts || []),
-    notes: (remote.notes && remote.notes.length) ? remote.notes : (local.notes || []),
-    chats: (remote.chats && remote.chats.length) ? remote.chats : (local.chats || []),
-    activeChatId: remote.activeChatId || local.activeChatId,
-    settings,
-    updatedAt: Date.now()
-  };
+/** Sinxronizasiyadan əvvəl lokal yaddaşın toxunulmaz surəti (bərpa üçün). */
+function writePreSyncBackup(state) {
+  try {
+    localStorage.setItem(PRE_SYNC_KEY, JSON.stringify({ at: Date.now(), state }));
+  } catch { /* yer yoxdur — heç nə silinmir */ }
+}
+
+function readSyncMeta() {
+  try {
+    const raw = localStorage.getItem(SYNC_META_KEY);
+    const data = raw ? JSON.parse(raw) : null;
+    return data && typeof data === 'object' ? data : {};
+  } catch { return {}; }
+}
+
+function writeSyncMeta(patch) {
+  try {
+    localStorage.setItem(SYNC_META_KEY, JSON.stringify({ ...readSyncMeta(), ...patch }));
+  } catch { /* yoxdur */ }
 }
 
 async function driveError(res, prefix) {
@@ -374,16 +383,25 @@ export class DriveSync {
     return data.id;
   }
 
-  /** Bütün vəziyyəti 4 ayrı fayl kimi JARVIS qovluğuna yazır. */
+  /** Bütün vəziyyəti 4 ayrı fayl kimi NOVA qovluğuna yazır (sirrlər yazılmır). */
   async syncAll(state) {
     const folder = await this.findFolder(true);
     const settings = { ...state.settings };
     delete settings.apiKey;
+    delete settings.providerKeys;
     delete settings.driveClientSecret;
-    await this.uploadNamed(FILES.profile, { profile: state.profile, facts: state.facts || [] }, folder);
-    await this.uploadNamed(FILES.chats, { chats: state.chats || [], activeChatId: state.activeChatId || '' }, folder);
-    await this.uploadNamed(FILES.settings, { settings, timers: state.timers || [] }, folder);
-    await this.uploadNamed(FILES.notes, { notes: state.notes || [] }, folder);
+    delete settings.searchKey;
+    writePreSyncBackup(state);
+    const tombstones = state.tombstones || { chats: {}, facts: {}, notes: {} };
+    await this.uploadNamed(FILES.profile, { profile: state.profile, facts: state.facts || [], tombstones: tombstones.facts }, folder);
+    await this.uploadNamed(FILES.chats, {
+      chats: state.chats || [],
+      activeChatId: state.activeChatId || '',
+      tombstones: tombstones.chats
+    }, folder);
+    await this.uploadNamed(FILES.settings, { settings, updatedAt: state.updatedAt || Date.now() }, folder);
+    await this.uploadNamed(FILES.notes, { notes: state.notes || [], tombstones: tombstones.notes }, folder);
+    writeSyncMeta({ lastSyncAt: Date.now(), lastError: null });
   }
 
   /** Drive-dakı faylları oxuyur (bir fayl da olsa qaytarır). */
@@ -403,16 +421,25 @@ export class DriveSync {
       chats: chats?.chats || [],
       activeChatId: chats?.activeChatId || '',
       settings: settings?.settings || null,
-      timers: settings?.timers || [],
-      notes: notes?.notes || []
+      updatedAt: settings?.updatedAt || null,
+      notes: notes?.notes || [],
+      tombstones: {
+        chats: chats?.tombstones || {},
+        facts: profile?.tombstones || {},
+        notes: notes?.tombstones || {}
+      }
     };
   }
 
-  /** İstifadəçi "Sinxronlaşdır" basanda Drive-dan məcburi oxuyur. */
+  /** İstifadəçi "Sinxronlaşdır" basanda Drive ilə ikiistiqamətli birləşdirmə. */
   async forcePull(localState) {
     const remote = await this.pullAll();
     if (!remote) return null;
-    return mergeRemote(localState, remote);
+    writePreSyncBackup(localState);
+    const { state, report } = mergeStates(localState, remote);
+    this.lastReport = report;
+    writeSyncMeta({ lastSyncAt: Date.now(), lastReport: report, lastError: null });
+    return state;
   }
 
   disconnect() {
@@ -427,12 +454,24 @@ export class DriveSync {
     if (this.syncTimer) clearTimeout(this.syncTimer);
     this.syncTimer = setTimeout(async () => {
       try {
-        await this.syncAll(state);
-        this.emit('synced', null);
+        /* Əvvəl uzağı oxuyub birləşdiririk, sonra yazırıq — yeni lokal
+           söhbətlər uzaq nüsxə ilə əvəz olunmur. */
+        await this.pullAndMerge(state);
       } catch (err) {
+        writeSyncMeta({ lastError: err.message || 'Sinxronizasiya alınmadı.' });
         this.emit('error', err.message || 'Sinxronizasiya alınmadı.');
       }
     }, delay);
+  }
+
+  status() {
+    const meta = readSyncMeta();
+    return {
+      connected: this.isConnected(),
+      lastSyncAt: meta.lastSyncAt || null,
+      lastError: meta.lastError || null,
+      lastReport: meta.lastReport || null
+    };
   }
 
   async pullAndMerge(localState) {
@@ -444,11 +483,15 @@ export class DriveSync {
         this.emit('synced', null);
         return localState;
       }
-      const merged = mergeRemote(localState, remote);
+      writePreSyncBackup(localState);
+      const { state: merged, report } = mergeStates(localState, remote);
+      this.lastReport = report;
+      writeSyncMeta({ lastSyncAt: Date.now(), lastReport: report, lastError: null });
       await this.syncAll(merged);
-      this.emit('pulled', null);
+      this.emit('pulled', report);
       return merged;
     } catch (err) {
+      writeSyncMeta({ lastError: err.message || 'Drive-dan oxumaq alınmadı.' });
       this.emit('error', err.message || 'Drive-dan oxumaq alınmadı.');
       return localState;
     }

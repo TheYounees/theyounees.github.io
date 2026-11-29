@@ -75,11 +75,11 @@ public class JarvisWakeService extends Service {
 
     private void createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "JARVIS oyanma", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "NOVA oyanma", NotificationManager.IMPORTANCE_LOW);
             ch.setDescription("Arxa planda 'Jarvis' oyanma sozunu dinlayir.");
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.createNotificationChannel(ch);
-            NotificationChannel full = new NotificationChannel(FULL_CHANNEL_ID, "JARVIS oyanma (tam ekran)", NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel full = new NotificationChannel(FULL_CHANNEL_ID, "NOVA oyanma (tam ekran)", NotificationManager.IMPORTANCE_HIGH);
             full.setDescription("'Jarvis' deyildikdə tətbiqi ön plana çıxarır.");
             full.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             if (nm != null) nm.createNotificationChannel(full);
@@ -94,7 +94,7 @@ public class JarvisWakeService extends Service {
         Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        b.setContentTitle("JARVIS")
+        b.setContentTitle("NOVA")
          .setContentText("'Jarvis' deyin — dinləyirəm")
          .setSmallIcon(android.R.drawable.ic_btn_speak_now)
          .setContentIntent(pi)
@@ -186,7 +186,7 @@ public class JarvisWakeService extends Service {
             Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                     ? new Notification.Builder(this, FULL_CHANNEL_ID)
                     : new Notification.Builder(this);
-            b.setContentTitle("JARVIS")
+            b.setContentTitle("NOVA")
              .setContentText("Buyurun — dinləyirəm.")
              .setSmallIcon(android.R.drawable.ic_btn_speak_now)
              .setPriority(Notification.PRIORITY_HIGH)

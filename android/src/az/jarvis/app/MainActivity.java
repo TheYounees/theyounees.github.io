@@ -8,6 +8,8 @@ import android.app.NotificationManager;
 import android.app.role.RoleManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentValues;
+import android.content.pm.ApplicationInfo;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -23,6 +25,14 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -116,7 +126,9 @@ public class MainActivity extends Activity {
         s.setSupportMultipleWindows(false);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
 
-        WebView.setWebContentsDebuggingEnabled(true);
+        // Debug körpüsü yalnız debuggable buraxılışda açılır — istifadəçi məlumatları qorunur.
+        WebView.setWebContentsDebuggingEnabled(
+                (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -279,7 +291,7 @@ public class MainActivity extends Activity {
                 JSONObject o = new JSONObject();
                 o.put("model", Build.MANUFACTURER + " " + Build.MODEL);
                 o.put("sdk", Build.VERSION.SDK_INT);
-                o.put("app", "JARVIS APK");
+                o.put("app", "NOVA APK");
                 try {
                     o.put("version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
                 } catch (Exception e) {
@@ -441,7 +453,7 @@ public class MainActivity extends Activity {
         public void clipboard(String text) {
             try {
                 ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("JARVIS", text));
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("NOVA", text));
             } catch (Exception ignored) {}
         }
 
@@ -452,13 +464,13 @@ public class MainActivity extends Activity {
                 if (nm == null) return;
                 String chId = "jarvis_msg";
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    NotificationChannel ch = new NotificationChannel(chId, "JARVIS bildirişləri", NotificationManager.IMPORTANCE_DEFAULT);
+                    NotificationChannel ch = new NotificationChannel(chId, "NOVA bildirişləri", NotificationManager.IMPORTANCE_DEFAULT);
                     nm.createNotificationChannel(ch);
                 }
                 Notification.Builder b = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                         ? new Notification.Builder(MainActivity.this, chId)
                         : new Notification.Builder(MainActivity.this);
-                b.setContentTitle(title == null ? "JARVIS" : title)
+                b.setContentTitle(title == null ? "NOVA" : title)
                  .setContentText(text == null ? "" : text)
                  .setSmallIcon(android.R.drawable.ic_dialog_info)
                  .setAutoCancel(true);
@@ -679,7 +691,122 @@ public class MainActivity extends Activity {
         public void requestPermissionsNow() {
             runOnUiThread(MainActivity.this::requestAppPermissions);
         }
+
+        /** Ehtiyat nüsxəni fayl kimi yazır (Downloads/NOVA). Sirr fayla düşmür. */
+        @JavascriptInterface
+        public String exportDataFile(String name, String content) {
+            try {
+                String safe = (name == null || name.trim().isEmpty())
+                        ? "nova-yaddas.json" : name.replaceAll("[^A-Za-z0-9._-]", "_");
+                byte[] bytes = (content == null ? "{}" : content).getBytes(StandardCharsets.UTF_8);
+                String path;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.MediaColumns.DISPLAY_NAME, safe);
+                    cv.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                    cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/NOVA");
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    if (uri == null) return jsonResult(false, "Yaddaş əlçatmazdır.", null);
+                    try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+                        if (os == null) return jsonResult(false, "Fayl açıla bilmədi.", null);
+                        os.write(bytes);
+                    }
+                    path = "Downloads/NOVA/" + safe;
+                } else {
+                    File dir = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "NOVA");
+                    if (!dir.exists() && !dir.mkdirs()) return jsonResult(false, "Qovluq yaradıla bilmədi.", null);
+                    File file = new File(dir, safe);
+                    try (FileOutputStream fos = new FileOutputStream(file)) {
+                        fos.write(bytes);
+                    }
+                    path = file.getAbsolutePath();
+                }
+                return jsonResult(true, null, path);
+            } catch (Exception e) {
+                return jsonResult(false, "Fayl yazıla bilmədi: " + e.getMessage(), null);
+            }
+        }
+
+        /** Sistem fayl seçicisini açır; seçilmiş JSON məzmunu JS-ə ötürülür. */
+        @JavascriptInterface
+        public String pickJsonFile() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain"});
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivityForResult(i, REQ_PICK_JSON);
+                } catch (Exception e) {
+                    toast("Fayl seçicisi açılmadı.");
+                }
+            });
+            return "{\"ok\":true}";
+        }
     }
+
+    private void toast(final String text) {
+        runOnUiThread(() -> android.widget.Toast.makeText(MainActivity.this, text, android.widget.Toast.LENGTH_SHORT).show());
+    }
+
+    private static String jsonResult(boolean ok, String error, String path) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("ok", ok);
+            if (error != null) o.put("error", error);
+            if (path != null) o.put("path", path);
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"ok\":false}";
+        }
+    }
+
+    /** Seçilmiş JSON faylını oxuyub JS-ə verir (böyük fayllar üçün 4 MB limit). */
+    private void handlePickedJson(Intent data) {
+        if (data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
+        new Thread(() -> {
+            String text = null;
+            String name = "";
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in != null) {
+                    BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+                    StringBuilder sb = new StringBuilder();
+                    char[] buf = new char[8192];
+                    int n;
+                    while ((n = reader.read(buf)) > 0) {
+                        if (sb.length() + n > 4 * 1024 * 1024) break;
+                        sb.append(buf, 0, n);
+                    }
+                    text = sb.toString();
+                }
+            } catch (Exception ignored) {}
+            try {
+                android.database.Cursor c = getContentResolver().query(uri, null, null, null, null);
+                if (c != null) {
+                    int idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                    if (idx >= 0 && c.moveToFirst()) name = c.getString(idx);
+                    c.close();
+                }
+            } catch (Exception ignored) {}
+            final String content = text;
+            final String fileName = name == null ? "" : name;
+            web.post(() -> {
+                try {
+                    if (content == null) {
+                        web.evaluateJavascript("window.__jarvisImportFile && window.__jarvisImportFile('', '');", null);
+                    } else {
+                        web.evaluateJavascript(
+                                "window.__jarvisImportFile(" + org.json.JSONObject.quote(fileName) + ","
+                                        + org.json.JSONObject.quote(content) + ");", null);
+                    }
+                } catch (Exception ignored) {}
+            });
+        }).start();
+    }
+
+    private static final int REQ_PICK_JSON = 2002;
 
     private boolean isPackageInstalled(String pkg) {
         try { getPackageManager().getPackageInfo(pkg, 0); return true; }
@@ -1121,6 +1248,10 @@ public class MainActivity extends Activity {
                 filePathCallback.onReceiveValue(results);
                 filePathCallback = null;
             }
+            return;
+        }
+        if (requestCode == REQ_PICK_JSON) {
+            if (resultCode == RESULT_OK) handlePickedJson(data);
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);

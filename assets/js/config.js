@@ -1,68 +1,108 @@
-/* Provayderlər, model seçimləri və standart tənzimləmələr. */
+/* NOVA — provayderlər, model səviyyələri və standart tənzimləmələr. */
 
+export const APP = Object.freeze({
+  name: 'NOVA',
+  fullName: 'NOVA — Neural Operating & Virtual Assistant',
+  version: '3.2',
+  versionCode: 26,
+  buildDate: '2026-11-29',
+  /* Dəyişməz: yeniləmə uyğunluğu və istifadəçi məlumatlarının qorunması üçün. */
+  packageId: 'az.jarvis.app'
+});
+
+/* Hər provayderin öz endpoint-i, autentifikasiyası və model səviyyələri var.
+   Model adındakı "openai/" prefiksi provayderi göstərmir — OpenRouter üzərindən
+   gedən sorğu yenə OpenRouter endpoint-inə və OpenRouter açarına gedir. */
 export const PROVIDERS = {
-  gemini: {
-    label: 'Google Gemini',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    model: 'gemini-3.8-flash',
-    keyHint: 'aistudio.google.com/apikey — pulsuz açar. Limit dolarsa JARVIS avtomatik yüngül modelə keçir.',
-    needsKey: true,
-    vision: true,
-    fallbacks: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite']
-  },
   groq: {
-    label: 'Groq (çox sürətli)',
+    label: 'Groq',
     baseUrl: 'https://api.groq.com/openai/v1',
-    model: 'llama-3.3-70b-versatile',
-    keyHint: 'console.groq.com/keys — pulsuz açar. 413/limit xətasında avtomatik yüngül modelə keçir.',
+    keyHint: 'console.groq.com/keys — pulsuz açar. Sürətli və qənaətcil; limitdə NOVA ehtiyat modelə keçir.',
     needsKey: true,
+    auth: 'bearer',
+    tools: true,
+    context: 131072,
+    tiers: {
+      fast: 'llama-3.1-8b-instant',
+      standard: 'llama-3.3-70b-versatile',
+      strong: 'llama-3.3-70b-versatile'
+    },
     vision: true,
-    visionModel: 'qwen/qwen3.8-27b',
-    visionModels: ['qwen/qwen3.8-27b', 'meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct'],
-    fallbacks: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-20b']
-  },
-  openrouter: {
-    label: 'OpenRouter (çox model)',
-    baseUrl: 'https://openrouter.ai/api/v1',
-    model: 'google/gemini-3.8-flash',
-    keyHint: 'openrouter.ai/keys — bir açarla onlarla model, pulsuz variantlar da var',
-    needsKey: true,
-    vision: true,
-    fallbacks: ['google/gemini-3.8-flash', 'meta-llama/llama-3.3-70b-instruct:free', 'mistralai/mistral-small-3.2-24b-instruct:free']
+    visionModels: [
+      'meta-llama/llama-4-scout-17b-16e-instruct',
+      'meta-llama/llama-4-maverick-17b-128e-instruct'
+    ]
   },
   openai: {
     label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
-    model: 'gpt-4o-mini',
-    modelHint: 'Model adı dəyişibsə “Gətir” düyməsi ilə siyahını çəkin.',
-    keyHint: 'platform.openai.com/api-keys ünvanından açar götürün',
+    keyHint: 'platform.openai.com/api-keys — ödənişli açar. Keyfiyyət üstündür, xərc daha yüksəkdir.',
     needsKey: true,
-    vision: true
+    auth: 'bearer',
+    tools: true,
+    context: 128000,
+    tiers: {
+      fast: 'gpt-4o-mini',
+      standard: 'gpt-4o-mini',
+      strong: 'gpt-4o'
+    },
+    vision: true,
+    visionModels: ['gpt-4o-mini', 'gpt-4o']
+  },
+  openrouter: {
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    keyHint: 'openrouter.ai/keys — bir açarla onlarla model. Model siyahısı provayderdən asılıdır.',
+    needsKey: true,
+    auth: 'bearer',
+    tools: true,
+    context: 128000,
+    tiers: {
+      fast: 'meta-llama/llama-3.1-8b-instruct',
+      standard: 'meta-llama/llama-3.3-70b-instruct',
+      strong: 'openai/gpt-4o'
+    },
+    vision: true,
+    visionModels: ['openai/gpt-4o-mini']
   },
   ollama: {
     label: 'Ollama (lokal)',
     baseUrl: 'http://localhost:11434/v1',
-    model: 'llama3.2',
-    keyHint: 'Açar lazım deyil — kompüterinizdə Ollama işləməlidir',
+    keyHint: 'Açar lazım deyil — kompüterinizdə Ollama işləməlidir.',
     needsKey: false,
-    vision: false
+    auth: 'none',
+    tools: false,
+    context: 8192,
+    tiers: {
+      fast: 'llama3.2',
+      standard: 'llama3.2',
+      strong: 'qwen2.5-coder:7b'
+    },
+    vision: false,
+    visionModels: []
   },
   custom: {
     label: 'Digər (OpenAI uyğun)',
     baseUrl: '',
-    model: '',
-    keyHint: 'OpenAI formatını dəstəkləyən istənilən endpoint',
+    keyHint: 'OpenAI formatını dəstəkləyən istənilən endpoint.',
     needsKey: true,
-    vision: true
+    auth: 'bearer',
+    tools: true,
+    context: 32000,
+    tiers: { fast: '', standard: '', strong: '' },
+    vision: true,
+    visionModels: []
   }
 };
 
 export const DEFAULT_SETTINGS = {
-  provider: 'gemini',
+  provider: 'groq',
   apiKey: '',
+  /* Ehtiyat provayder açarları — fallback yalnız açarı olan provayderə keçir. */
+  providerKeys: {},
   baseUrl: '',
   model: '',
-  temperature: 0.75,
+  temperature: 0.72,
   speak: true,
   voiceUri: '',
   rate: 1.05,
@@ -72,10 +112,61 @@ export const DEFAULT_SETTINGS = {
   city: 'Bakı',
   historyLimit: 16,
   tokenBudget: 6000,
+  requestTimeout: 20000,
   driveClientId: '',
   driveClientSecret: '',
-  driveSync: false
+  driveSync: false,
+  evolution: { enabled: false, schemaVersion: 3 }
 };
+
+export function keyForProvider(settings, providerId) {
+  if (!settings) return '';
+  const id = String(providerId || settings.provider || '');
+  if (id === settings.provider && settings.apiKey) return String(settings.apiKey);
+  const map = settings.providerKeys || {};
+  return map[id] ? String(map[id]) : '';
+}
+
+export function providerConfig(settings) {
+  const base = PROVIDERS[settings.provider] || PROVIDERS.custom;
+  const baseUrl = (settings.baseUrl || base.baseUrl || '').replace(/\/+$/, '');
+  const model = settings.model || base.tiers?.standard || '';
+  return { ...base, baseUrl, model, id: settings.provider, apiKey: keyForProvider(settings, settings.provider) };
+}
+
+/* E0 — evolution sxemi: DEFOLT SÖNDÜRÜLMÜŞ (kill switch OFF).
+   Özünü təkmilləşdirmə yalnız açıq istifadəçi razılığı ilə; E0-da heç bir mərhələ aktiv deyil. */
+export const EVOLUTION = Object.freeze({
+  schemaVersion: 3,
+  enabled: false,
+  killKey: 'jarvis.evolution.kill',
+  optInKey: 'jarvis.evolution.optin',
+  enabledStages: Object.freeze([]),
+  audit: Object.freeze({ enabled: true, maxEntries: 200, includeContent: false })
+});
+
+export const EVOLUTION_STAGES = Object.freeze(['self', 'telemetry', 'codeengine', 'modelrouter']);
+
+/** Fail-closed qapı: yalnız boolean `true` + açıq opt-in + düzgün sxem versiyası.
+   Kill switch ('1') hər şeyi üstələyir. İstənilən qeyri-müəyyən hal → false. */
+export function evolutionEnabled(settings = {}, flags = {}) {
+  try {
+    const flag = (v) => v === true || v === 1 || v === '1' || v === 'true';
+    if (flag(flags.kill)) return false;
+    const evo = (settings && settings.evolution) || {};
+    if (Number(evo.schemaVersion) !== EVOLUTION.schemaVersion) return false;
+    if (evo.enabled !== true) return false;
+    return flag(flags.optIn);
+  } catch {
+    return false;
+  }
+}
+
+export function evolutionStageEnabled(stage, settings = {}, flags = {}) {
+  if (!EVOLUTION_STAGES.includes(stage)) return false;
+  if (!EVOLUTION.enabledStages.includes(stage)) return false;
+  return evolutionEnabled(settings, flags);
+}
 
 export const QUICK_ACTIONS = [
   'Sabah üçün plan qur',
@@ -112,11 +203,4 @@ export function formatAzDate(date = new Date()) {
 
 export function formatAzTime(date = new Date()) {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-}
-
-export function providerConfig(settings) {
-  const base = PROVIDERS[settings.provider] || PROVIDERS.custom;
-  const baseUrl = (settings.baseUrl || base.baseUrl || '').replace(/\/+$/, '');
-  const model = settings.model || base.model;
-  return { ...base, baseUrl, model, fallbacks: settings.fallbacks || base.fallbacks, id: settings.provider };
 }
