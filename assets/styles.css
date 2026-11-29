@@ -906,7 +906,9 @@ html:not(.authed) .app { visibility: hidden; }
 .diag-meta { overflow-wrap: anywhere; }
 .diag-empty { color: #5b7480; display: block; }
 
-.sticky-actions { position: sticky; bottom: 0; padding-top: 12px; margin-top: 14px; background: linear-gradient(to top, #060b10 65%, transparent); }
+.sticky-actions { position: sticky; bottom: 0; padding: 12px 0 2px; margin-top: 14px; background: linear-gradient(to top, #060b10 70%, transparent); }
+/* Yapışqan düymələr son bölmənin üstünə düşməsin. */
+.settings-panel .panel-body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 
 .release-notes { margin: 6px 0 0; padding-left: 16px; }
 .release-notes li { margin: 3px 0; }

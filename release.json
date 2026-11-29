@@ -6,7 +6,7 @@
   "buildDate": "2026-11-29",
   "apk": "jarvis-release.apk",
   "size": 104104,
-  "sha256": "ec762981bbf16aa0a5e2c8f274ac78792b97791b222a3accd7a0fe1bbe9c7938",
+  "sha256": "24600cc83bbcfb9de923722e5483d51d98c7d931d0ecada638924b8e98d66008",
   "certificateSha256": "4B:0B:D4:69:E2:91:72:65:B6:36:6F:28:B3:D9:7B:EA:0E:B1:CA:73:53:2D:A5:6C:F0:5A:F4:32:9C:7C:68:73",
   "minSdk": 26,
   "targetSdk": 34
