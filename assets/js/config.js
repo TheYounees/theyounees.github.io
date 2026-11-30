@@ -4,8 +4,8 @@ export const APP = Object.freeze({
   name: 'NOVA',
   fullName: 'NOVA — Neural Operating & Virtual Assistant',
   version: '3.3',
-  versionCode: 27,
-  buildDate: '2026-11-29',
+  versionCode: 28,
+  buildDate: '2026-11-30',
   /* Dəyişməz: yeniləmə uyğunluğu və istifadəçi məlumatlarının qorunması üçün. */
   packageId: 'az.jarvis.app'
 });

@@ -41,7 +41,7 @@ for f in "$BT/aapt2" "$BT/d8" "$BT/zipalign" "$BT/apksigner" "$PLATFORM"; do
 done
 
 if [ "$MODE" = "release" ]; then
-  OUT="$PROJECT/jarvis-release.apk"
+  OUT="$PROJECT/NOVA-release.apk"
   SIGN_PROPS="$ROOT/keystore/signing.properties"
   if [ ! -f "$SIGN_PROPS" ]; then
     echo "Release açarı yoxdur. Əvvəlcə işə salın: bash android/make-release-key.sh" >&2
@@ -152,6 +152,8 @@ if [ "$MODE" = "release" ]; then
     --out "$OUT" \
     "$BUILD/aligned.apk"
   "$BT/apksigner" verify --print-certs "$OUT" | head -3
+  # Köhnə yükləmə linkləri (jarvis-release.apk) da işləməyə davam edir.
+  cp "$OUT" "$PROJECT/jarvis-release.apk"
 else
   if [ ! -f "$DEBUG_KEYSTORE" ]; then
     keytool -genkeypair \

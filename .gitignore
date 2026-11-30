@@ -4,6 +4,7 @@ android/assets/
 android/optimize/node_modules/
 *.apk
 !jarvis-release.apk
+!NOVA-release.apk
 *.idsig
 *.keystore
 *.jks

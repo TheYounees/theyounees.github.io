@@ -490,10 +490,39 @@ public class MainActivity extends Activity {
                 String pkg = null;
                 String url = null;
                 String label = app == null ? "" : app;
-                if (key.contains("youtube") || key.contains("yutub")) {
-                    pkg = "com.google.android.youtube";
-                    label = "YouTube";
-                    url = "https://www.youtube.com/results?search_query=" + Uri.encode(q);
+                if (key.contains("youtube") || key.contains("yutub") || key.contains("revanced") || key.contains("vanced")) {
+                    // Cihazda stock YouTube ilə yanaşı ReVanced də ola bilər — istifadəçinin seçimi üstündür.
+                    String yt = preferredYouTubePackage();
+                    if (yt == null) {
+                        return "{\"ok\":false,\"error\":\"Cihazda YouTube və ya ReVanced tapılmadı.\"}";
+                    }
+                    String ytLabel = labelOf(yt);
+                    try {
+                        Intent vi = new Intent(Intent.ACTION_VIEW,
+                                Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q)));
+                        vi.setPackage(yt);
+                        vi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(vi);
+                        JSONObject o = new JSONObject();
+                        o.put("ok", true);
+                        o.put("label", ytLabel);
+                        o.put("package", yt);
+                        o.put("query", q);
+                        o.put("revanced", yt.toLowerCase().contains("revanced"));
+                        return o.toString();
+                    } catch (Exception e) {
+                        // Bəzi ReVanced build-ləri xarici axtarış intent-ini qəbul etmir.
+                        // Bu halda tətbiqi açırıq və daxili axtarışın dəstəklənmədiyini açıq bildiririk.
+                        if (launchPackage(yt)) {
+                            JSONObject o = new JSONObject();
+                            o.put("ok", true);
+                            o.put("label", ytLabel);
+                            o.put("package", yt);
+                            o.put("note", "in-app-search-unsupported");
+                            return o.toString();
+                        }
+                        return "{\"ok\":false,\"error\":\"YouTube açılmadı.\"}";
+                    }
                 } else if (key.contains("spotify")) {
                     pkg = "com.spotify.music";
                     label = "Spotify";
@@ -823,6 +852,115 @@ public class MainActivity extends Activity {
             runOnUiThread(MainActivity.this::requestAppPermissions);
         }
 
+        /** İcazə mərkəzi: hər icazənin real vəziyyəti (uydurma yox). */
+        @JavascriptInterface
+        public String permissionReport() {
+            org.json.JSONArray arr = new org.json.JSONArray();
+            try {
+                arr.put(permRow("mic", "Mikrofon", runtimeState(Manifest.permission.RECORD_AUDIO),
+                        "Səsli əmr və oyanma sözü üçün."));
+                arr.put(permRow("camera", "Kamera", runtimeState(Manifest.permission.CAMERA),
+                        "Kameranı birbaşa açmaq üçün."));
+                arr.put(permRow("location", "Məkan", runtimeState(Manifest.permission.ACCESS_FINE_LOCATION),
+                        "Yaxınlıq, hava və naviqasiya üçün."));
+                if (Build.VERSION.SDK_INT >= 33) {
+                    arr.put(permRow("notifications", "Bildirişlər",
+                            runtimeState(Manifest.permission.POST_NOTIFICATIONS), "Xatırlatma və nəticə bildirişləri."));
+                } else {
+                    arr.put(permRow("notifications", "Bildirişlər", "granted", "Android 12 və aşağıda avtomatik verilir."));
+                }
+                arr.put(permRow("overlay", "Üst qat",
+                        Settings.canDrawOverlays(MainActivity.this) ? "granted" : "settings",
+                        "Digər tətbiqlərin üzərində kiçik pəncərə üçün."));
+                arr.put(permRow("battery", "Batareya optimizasiyası",
+                        ignoresBatteryOptimizations() ? "granted" : "settings",
+                        "Oyanma sözünün arxa planda işləməsi üçün."));
+                arr.put(permRow("usage", "İstifadə statistikası",
+                        hasUsageAccess() ? "granted" : "settings",
+                        "Hansı tətbiqin açıq olduğunu bilmək üçün."));
+                arr.put(permRow("accessibility", "Accessibility xidməti",
+                        accessibilityEnabled() ? "granted" : "unsupported",
+                        "Bu build-də NOVA Accessibility xidməti yoxdur; ekran avtomatlaşdırması üçün əlavə xidmət tələb olunur."));
+                arr.put(permRow("listener", "Bildiriş dinləyicisi",
+                        notificationListenerEnabled() ? "granted" : "unsupported",
+                        "Bu build-də bildiriş dinləyici xidməti yoxdur; əlavə xidmət tələb olunur."));
+                arr.put(permRow("shizuku", "Shizuku", "unsupported",
+                        isPackageInstalled("moe.shizuku.privileged.api")
+                                ? "Shizuku quraşdırılıb, lakin NOVA tərəfində inteqrasiya hələ yoxdur."
+                                : "Shizuku quraşdırılmayıb; NOVA bu build-də ADB/Shizuku əmrlərini icra etmir."));
+            } catch (Exception ignored) {}
+            return arr.toString();
+        }
+
+        /** İcazə üçün uyğun sistem ayarını açır — icazə səssizcə verilmir. */
+        @JavascriptInterface
+        public void openPermissionSettings(String key) {
+            String k = key == null ? "" : key;
+            try {
+                Intent i;
+                if ("overlay".equals(k)) {
+                    i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
+                } else if ("battery".equals(k)) {
+                    i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                } else if ("usage".equals(k)) {
+                    i = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
+                } else if ("accessibility".equals(k)) {
+                    i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                } else if ("listener".equals(k)) {
+                    i = new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS");
+                } else {
+                    i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+                }
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception e) {
+                toast("Ayar səhifəsi açılmadı.");
+            }
+        }
+
+        /** Quraşdırılmış tətbiqlərin real siyahısı (ad, paket, növ). */
+        @JavascriptInterface
+        public String installedAppsJson() {
+            org.json.JSONArray arr = new org.json.JSONArray();
+            try {
+                for (String[] app : installedApps()) {
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("label", app[0]);
+                    o.put("package", app[1]);
+                    o.put("kind", appKind(app[0], app[1]));
+                    arr.put(o);
+                }
+            } catch (Exception ignored) {}
+            return arr.toString();
+        }
+
+        /** Cihazdakı YouTube variantları — ReVanced daxil. */
+        @JavascriptInterface
+        public String youtubeVariants() {
+            org.json.JSONArray arr = new org.json.JSONArray();
+            String active = preferredYouTubePackage();
+            try {
+                for (String[] app : youtubeCandidates()) {
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("label", app[0]);
+                    o.put("package", app[1]);
+                    o.put("revanced", app[1].toLowerCase().contains("revanced"));
+                    o.put("active", app[1].equals(active));
+                    arr.put(o);
+                }
+            } catch (Exception ignored) {}
+            return arr.toString();
+        }
+
+        /** İstifadəçinin seçdiyi YouTube paketi (məs. ReVanced). */
+        @JavascriptInterface
+        public void setPreferredApp(String key, String pkg) {
+            try {
+                getSharedPreferences(PREFS_APPS, MODE_PRIVATE).edit()
+                        .putString(key == null ? "" : key, pkg == null ? "" : pkg).apply();
+            } catch (Exception ignored) {}
+        }
+
         /** Ehtiyat nüsxəni fayl kimi yazır (Downloads/NOVA). Sirr fayla düşmür. */
         @JavascriptInterface
         public String exportDataFile(String name, String content) {
@@ -989,6 +1127,111 @@ public class MainActivity extends Activity {
         return AppMatch.alias(key);
     }
 
+    private static final String PREFS_APPS = "nova_apps";
+
+    private String preferredApp(String key) {
+        try {
+            return getSharedPreferences(PREFS_APPS, MODE_PRIVATE).getString(key, "");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Cihazdakı bütün YouTube paketləri — stock, ReVanced və fork-lar. */
+    private java.util.List<String[]> youtubeCandidates() {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        for (String[] app : installedApps()) {
+            String pkg = app[1].toLowerCase();
+            String label = app[0].toLowerCase();
+            if (pkg.contains("youtube") || pkg.contains("revanced") || pkg.contains("vanced")
+                    || label.contains("youtube") || label.contains("revanced")) {
+                out.add(app);
+            }
+        }
+        return out;
+    }
+
+    /** Seçilmiş YouTube paketi → ReVanced → stock → ilk tapılan. */
+    private String preferredYouTubePackage() {
+        java.util.List<String[]> cands = youtubeCandidates();
+        if (cands.isEmpty()) return null;
+        String pref = preferredApp("youtube");
+        for (String[] c : cands) if (c[1].equals(pref)) return pref;
+        for (String[] c : cands) if (c[1].toLowerCase().contains("revanced")) return c[1];
+        for (String[] c : cands) if ("com.google.android.youtube".equals(c[1])) return c[1];
+        return cands.get(0)[1];
+    }
+
+    private static String appKind(String label, String pkg) {
+        String s = ((label == null ? "" : label) + " " + (pkg == null ? "" : pkg)).toLowerCase();
+        if (s.contains("youtube") || s.contains("revanced") || s.contains("vanced")) return "youtube";
+        if (s.contains("whatsapp") || s.contains("telegram") || s.contains("viber") || s.contains("messenger")
+                || s.contains("signal") || s.contains("instagram") || s.contains("tiktok")) return "mesaj";
+        if (s.contains("chrome") || s.contains("firefox") || s.contains("opera") || s.contains("browser")
+                || s.contains("brave") || s.contains("edge")) return "brauzer";
+        if (s.contains("spotify") || s.contains("music") || s.contains("vlc") || s.contains("player")) return "media";
+        if (s.contains("file") || s.contains("files") || s.contains("fayl")) return "fayl";
+        return "digər";
+    }
+
+    private String runtimeState(String permission) {
+        try {
+            return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED ? "granted" : "denied";
+        } catch (Exception e) {
+            return "denied";
+        }
+    }
+
+    private static org.json.JSONObject permRow(String key, String label, String state, String detail) {
+        org.json.JSONObject o = new org.json.JSONObject();
+        try {
+            o.put("key", key);
+            o.put("label", label);
+            o.put("state", state);
+            o.put("detail", detail == null ? "" : detail);
+            o.put("action", "denied".equals(state) ? "runtime" : ("settings".equals(state) ? "settings" : ""));
+        } catch (Exception ignored) {}
+        return o;
+    }
+
+    private boolean ignoresBatteryOptimizations() {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean hasUsageAccess() {
+        try {
+            android.app.AppOpsManager aom = (android.app.AppOpsManager) getSystemService(APP_OPS_SERVICE);
+            int mode = aom.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    android.os.Process.myUid(), getPackageName());
+            return mode == android.app.AppOpsManager.MODE_ALLOWED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean accessibilityEnabled() {
+        try {
+            String enabled = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            return enabled != null && enabled.toLowerCase().contains(getPackageName().toLowerCase());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean notificationListenerEnabled() {
+        try {
+            String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+            return enabled != null && enabled.toLowerCase().contains(getPackageName().toLowerCase());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** Quraşdırılmış (launcher-i olan) tətbiqlərin adları və paketləri. */
     private java.util.List<String[]> installedApps() {
         java.util.List<String[]> out = new java.util.ArrayList<>();
@@ -1014,6 +1257,11 @@ public class MainActivity extends Activity {
         String key = name.toLowerCase().trim();
         if (key.isEmpty()) return null;
         if (key.contains(".")) return key;
+        // YouTube üçün istifadəçinin seçdiyi paket (ReVanced ola bilər) üstündür.
+        if (key.contains("youtube") || key.contains("yutub") || key.contains("revanced") || key.contains("vanced")) {
+            String yt = preferredYouTubePackage();
+            if (yt != null) return yt;
+        }
         String alias = aliasFor(key);
         if (alias != null) return alias;
         java.util.List<String[]> apps = installedApps();

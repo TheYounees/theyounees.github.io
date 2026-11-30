@@ -424,8 +424,8 @@ class UI {
     if (el) el.textContent = version || '';
   }
 
-  /* ---- inkişaf sistemi paneli ---- */
-  renderDevelopment({ gate = {}, stats = {}, tasks = [], version = '' } = {}) {
+  /* ---- inkişaf sistemi paneli: yalnız aktivləşdirmə, kill switch və tarixçə ---- */
+  renderDevelopment({ gate = {}, tasks = [], version = '' } = {}) {
     const host = $('#dev-panel');
     if (!host) return;
     const kill = Boolean(gate.kill);
@@ -446,15 +446,10 @@ class UI {
             ? '<button class="btn small" data-dev-action="resume" type="button">Kill switch-i sıfırla</button>'
             : '<button class="btn small danger" data-dev-action="kill" type="button">Kill switch</button>'}
         </div>
+        <p class="dev-empty">Cari versiya: ${esc(version || '—')}. İnkişaf əmrləri söhbətdə verilir.</p>
       </div>`;
 
-    const newHtml = `
-      <div class="dev-new">
-        <input id="dev-goal" type="text" placeholder="Yeni funksiya: “səsli idarəetmə əlavə et”" ${enabled && !kill ? '' : 'disabled'} />
-        <button class="btn small primary" data-dev-action="create" type="button" ${enabled && !kill ? '' : 'disabled'}>Göndər</button>
-      </div>`;
-
-    const card = (task, compact = false) => {
+    const card = (task) => {
       const badgeClass = task.status === 'ready' ? 'ready' : (task.status === 'failed' || task.status === 'rolled-back') ? 'failed' : task.status === 'applied' ? 'applied' : '';
       const when = new Date(Number(task.updatedAt || task.createdAt || 0));
       const stamp = `${String(when.getDate()).padStart(2, '0')}.${String(when.getMonth() + 1).padStart(2, '0')} ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`;
@@ -476,51 +471,65 @@ class UI {
       if (task.patch) {
         actions.push('<button class="btn small ghost" data-dev-action="patch" data-dev-id="' + task.id + '" type="button">Patch</button>');
       }
-      const steps = compact ? '' : `<ol class="dev-task-steps">${(task.plan || []).map((p) => `<li>${esc(p.step)} — <span class="dev-tag">${esc(p.detail)}</span></li>`).join('')}</ol>`;
-      const checks = (!compact && task.checks?.length)
+      const steps = task.plan?.length
+        ? `<ol class="dev-task-steps">${task.plan.map((p) => `<li>${esc(p.step)} — <span class="dev-tag">${esc(p.detail)}</span></li>`).join('')}</ol>`
+        : '';
+      const checks = task.checks?.length
         ? `<ul class="dev-checks">${task.checks.map((c) => `<li><span class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'}</span><span>${esc(c.name)}: ${esc(c.detail)}</span></li>`).join('')}</ul>`
         : '';
-      return `<div class="dev-task" data-dev-task="${task.id}">
-        <div class="dev-task-top">
+      const approval = task.approval
+        ? `<div class="dev-task-meta"><span>Qərar: ${task.approval.verdict === 'approved' ? 'təsdiq' : 'rədd'}${task.approval.note ? ` — ${esc(task.approval.note)}` : ''}</span></div>`
+        : '';
+      const rollback = task.rollback
+        ? `<div class="dev-task-meta"><span>Geri qaytarma: ${esc(task.rollback.reason || 'qeyd edildi')}</span></div>`
+        : '';
+      return `<details class="dev-task" data-dev-task="${task.id}">
+        <summary>
           <span class="dev-task-title">${esc(task.title || task.goal || 'Tapşırıq')}</span>
           <span class="dev-badge ${badgeClass}">${esc(DEV_STATUS_LABEL[task.status] || task.status)}</span>
-        </div>
+        </summary>
         <div class="dev-task-meta"><span>${stamp}</span>${task.appliedVersion ? `<span>v${esc(task.appliedVersion)}</span>` : ''}${task.patch ? `<span>${task.patch.length} simvol</span>` : ''}</div>
-        ${files && !compact ? `<div class="dev-task-files">${esc(files)}</div>` : ''}
-        ${steps}${checks}
+        ${files ? `<div class="dev-task-files">${esc(files)}</div>` : ''}
+        ${steps}${checks}${approval}${rollback}
         <div class="dev-task-actions">${actions.join('')}</div>
-      </div>`;
+      </details>`;
     };
 
-    const active = tasks.filter((t) => ['draft', 'verifying', 'ready', 'approved', 'needs-brain', 'failed'].includes(t.status));
-    const prepared = tasks.filter((t) => ['ready', 'approved', 'applied'].includes(t.status));
     const history = tasks;
-    const applied = tasks.filter((t) => ['applied', 'rolled-back'].includes(t.status));
 
-    host.innerHTML = `${gateHtml}${newHtml}
+    host.innerHTML = `${gateHtml}
       <details class="sub-card" open>
-        <summary>Kodlaşdırma prosesi <span class="count">${active.length}</span></summary>
-        ${active.length ? active.map((t) => card(t, t.status !== 'ready')).join('') : '<p class="dev-empty">Aktiv tapşırıq yoxdur. Söhbətdə və ya yuxarıdaki sahədə yeni funksiya istəyin.</p>'}
-      </details>
-      <details class="sub-card">
-        <summary>Hazırlanmış funksiyalar <span class="count">${prepared.length}</span></summary>
-        ${prepared.length ? prepared.map((t) => card(t, true)).join('') : '<p class="dev-empty">Hələ hazır funksiya yoxdur.</p>'}
-      </details>
-      <details class="sub-card">
         <summary>İnkişaf tarixçəsi <span class="count">${history.length}</span></summary>
-        ${history.length ? history.map((t) => card(t, true)).join('') : '<p class="dev-empty">Tarixçə boşdur.</p>'}
-      </details>
-      <details class="sub-card">
-        <summary>İnkişaf yaddaşı</summary>
-        <p class="dev-empty">Cəmi ${stats.total || 0} tapşırıq · təsdiq gözləyən ${stats.ready || 0} · buraxılışda ${stats.applied || 0} · uğursuz/geri qaytarılmış ${stats.failed || 0}.</p>
-        <p class="dev-empty">Toxunulan modullar: ${(stats.files || []).length ? (stats.files || []).map((f) => `<span class="dev-tag">${esc(f)}</span>`).join(' ') : 'hələ yoxdur'}.</p>
-        <p class="dev-empty">Yaddaşda API açarı, token və şəxsi məlumat saxlanılmır.</p>
-      </details>
-      <details class="sub-card">
-        <summary>Versiyalar və geri qaytarma <span class="count">${applied.length}</span></summary>
-        ${applied.length ? applied.map((t) => card(t, true)).join('') : '<p class="dev-empty">Buraxılmış inkişaf dəyişikliyi yoxdur.</p>'}
-        <p class="dev-empty">Cari versiya: ${esc(version || '—')}. Hər buraxılış öz commit-i və APK hash-i ilə qeyd olunur.</p>
+        ${history.length ? history.map((t) => card(t)).join('') : '<p class="dev-empty">Tarixçə boşdur. İnkişaf əmrlərini söhbətdə yazın.</p>'}
       </details>`;
+  }
+
+  /* ---- icazə mərkəzi ---- */
+  renderPermissions(rows = []) {
+    const list = $('#perm-list');
+    if (!list) return;
+    const labels = {
+      granted: 'verilib',
+      denied: 'verilməyib',
+      settings: 'aktivləşdirilməlidir',
+      unsupported: 'əlavə xidmət tələb olunur'
+    };
+    const summary = $('#perm-summary');
+    if (summary) {
+      const ok = rows.filter((r) => r.state === 'granted').length;
+      summary.textContent = rows.length
+        ? `${ok}/${rows.length} icazə hazırdır. Qalanlar üçün Android-in öz pəncərəsi açılır.`
+        : 'İcazə məlumatı yalnız APK-da oxunur.';
+    }
+    list.innerHTML = rows.map((r) => {
+      const action = r.action === 'runtime' ? 'İcazə ver' : r.action === 'settings' ? 'Aç' : '—';
+      return `<li class="perm-row">
+        <span class="perm-dot ${esc(r.state || '')}" aria-hidden="true"></span>
+        <span class="perm-text"><b>${esc(r.label || r.key)}</b><small>${esc(r.detail || '')}</small></span>
+        <span class="perm-state ${esc(r.state || '')}">${esc(labels[r.state] || r.state || '')}</span>
+        <button class="btn small ghost" data-perm="${esc(r.key)}" data-perm-action="${esc(r.action || '')}" type="button" ${r.action ? '' : 'disabled'}>${action}</button>
+      </li>`;
+    }).join('');
   }
 
   /* ---- yaddaş paneli ---- */
@@ -611,6 +620,8 @@ class UI {
     this.activeTab = name;
     for (const tab of $$('.tab')) tab.classList.toggle('active', tab.dataset.tab === name);
     for (const panel of $$('.tab-panel')) panel.classList.toggle('active', panel.dataset.panel === name);
+    const body = $('.settings-panel .panel-body');
+    if (body) body.scrollTop = 0;
   }
 
   /* ---- tənzimləmələr ---- */

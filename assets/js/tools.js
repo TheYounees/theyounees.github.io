@@ -558,8 +558,11 @@ async function deviceAction(args) {
           const res = JSON.parse(bridge.searchInApp(appName, query) || '{}');
           if (res.ok) {
             rememberApp(res.label || appName, query);
+            const unsupported = res.note === 'in-app-search-unsupported';
             return ok({
-              message: `${res.label || appName} açıldı${query ? ` — “${query}” axtarışı göstərilir` : ''}.`,
+              message: unsupported
+                ? `${res.label || appName} açıldı — bu versiya xarici axtarışı qəbul etmir, axtarışı tətbiqin içində edin.`
+                : `${res.label || appName} açıldı${query ? ` — “${query}” axtarışı göstərilir` : ''}.`,
               tətbiq: res.label || appName,
               sorğu: query || null
             });

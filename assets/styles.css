@@ -841,6 +841,7 @@ html:not(.authed) .app { visibility: hidden; }
 
 .tabs {
   display: flex;
+  flex: 0 0 auto;
   gap: 4px;
   padding: 8px 14px 0;
   border-bottom: 1px solid rgba(56, 232, 255, 0.1);
@@ -906,9 +907,15 @@ html:not(.authed) .app { visibility: hidden; }
 .diag-meta { overflow-wrap: anywhere; }
 .diag-empty { color: #5b7480; display: block; }
 
-.sticky-actions { position: sticky; bottom: 0; padding: 12px 0 2px; margin-top: 14px; background: linear-gradient(to top, #060b10 70%, transparent); }
-/* Yapışqan düymələr son bölmənin üstünə düşməsin. */
-.settings-panel .panel-body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+/* Tənzimləmə düymələri məzmunla birlikdə scroll olunur — heç bir bölmənin üstündə qalmır. */
+.sticky-actions {
+  position: static;
+  padding: 14px 0 2px;
+  margin-top: 16px;
+  border-top: 1px solid rgba(56, 232, 255, .09);
+  background: none;
+}
+.settings-panel .panel-body { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
 
 .release-notes { margin: 6px 0 0; padding-left: 16px; }
 .release-notes li { margin: 3px 0; }
@@ -1017,7 +1024,9 @@ html:not(.authed) .app { visibility: hidden; }
   margin-bottom: 8px;
   background: rgba(255, 255, 255, 0.015);
 }
-.dev-task-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.dev-task summary { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; cursor: pointer; list-style: none; }
+.dev-task summary::-webkit-details-marker { display: none; }
+.dev-task[open] { border-color: rgba(56, 232, 255, 0.22); }
 .dev-task-title { font-size: 12.5px; color: #e6f8ff; line-height: 1.35; overflow-wrap: anywhere; }
 .dev-badge {
   flex: none;
@@ -1041,12 +1050,6 @@ html:not(.authed) .app { visibility: hidden; }
 .dev-task-actions .btn { padding: 5px 9px; font-size: 10.5px; }
 .dev-empty { font-size: 11.5px; color: #5b7480; line-height: 1.5; padding: 6px 2px; }
 .dev-tag { font-size: 10px; color: #7fa3b1; background: rgba(56, 232, 255, .07); border-radius: 5px; padding: 1px 5px; }
-.dev-new { display: flex; gap: 6px; margin-bottom: 12px; }
-.dev-new input {
-  flex: 1; min-width: 0; background: #060d13;
-  border: 1px solid rgba(56, 232, 255, .16); border-radius: 8px;
-  color: var(--text); font-size: 12px; padding: 8px 9px;
-}
 .dev-patch {
   margin-top: 8px;
   max-height: 200px;
@@ -1065,6 +1068,38 @@ html:not(.authed) .app { visibility: hidden; }
 .dev-checks li { display: flex; gap: 6px; }
 .dev-checks .ok { color: #2ee6a8; }
 .dev-checks .bad { color: var(--danger); }
+
+/* ---------- icazə mərkəzi ---------- */
+.perm-list { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 6px; }
+.perm-row {
+  display: grid;
+  grid-template-columns: 8px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid rgba(56, 232, 255, .1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .012);
+}
+.perm-dot { width: 7px; height: 7px; border-radius: 50%; background: #6b8492; }
+.perm-dot.granted { background: #2ee6a8; box-shadow: 0 0 7px rgba(46, 230, 168, .6); }
+.perm-dot.denied { background: #ffb547; }
+.perm-dot.settings { background: var(--cyan); }
+.perm-dot.unsupported { background: #6b8492; }
+.perm-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.perm-text b { font-size: 12px; color: #e6f8ff; font-weight: 600; }
+.perm-text small { font-size: 10px; color: #6d8996; line-height: 1.4; }
+.perm-state { font-size: 9px; letter-spacing: .05em; text-transform: uppercase; color: #7fa3b1; white-space: nowrap; grid-column: 3; grid-row: 1; }
+.perm-state.granted { color: #2ee6a8; }
+.perm-state.denied { color: #ffb547; }
+.perm-state.settings { color: var(--cyan); }
+.perm-row .btn { grid-column: 2 / 4; justify-self: start; padding: 4px 8px; font-size: 10px; }
+
+@media (max-width: 480px) {
+  .perm-row { grid-template-columns: 8px 1fr; }
+  .perm-state { grid-column: 2; grid-row: auto; }
+  .perm-row .btn { grid-column: 2; }
+}
 
 /* Status sətri bir sətirdə qalsın (mobil) */
 .brand-text #status-text {

@@ -181,10 +181,10 @@
 
       <section class="card">
         <h3>Buraxılış</h3>
-        <p class="hint">Versiya <b id="release-version">3.3</b> · <span id="release-date">2026-11-29</span></p>
+        <p class="hint">Versiya <b id="release-version">3.3</b> · build <b>28</b> · <span id="release-date">2026-11-30</span></p>
         <p class="hint" id="app-version"></p>
         <p class="hint hidden" id="release-sha-line">APK SHA-256: <code id="release-sha"></code></p>
-        <a class="btn small" id="apk-download" href="jarvis-release.apk" download>APK-nı yüklə</a>
+        <a class="btn small" id="apk-download" href="NOVA-release.apk" download>NOVA APK-nı yüklə</a>
         <details class="sub-card">
           <summary>3.3 dəyişiklikləri</summary>
           <ul class="hint release-notes">
@@ -193,6 +193,9 @@
             <li>Şəkillər real payload kimi göndərilir və avtomatik kiçildilir; vision model avtomatik seçilir.</li>
             <li>Drive sessiyası refresh token ilə davam edir — təkrar giriş tələb olunmur.</li>
             <li>Yığcam yan menyu, söhbət axtarışı, tək Tənzimləmələr girişi.</li>
+            <li>İcazə mərkəzi: hər icazənin real vəziyyəti və birbaşa sistem ayarı.</li>
+            <li>ReVanced daxil YouTube variantlarının aşkarlanması və seçimi.</li>
+            <li>İnkişaf menyusu yalnız aktivləşdirmə, kill switch və tarixçə.</li>
             <li>GitHub Actions ilə bulud APK build və release sinxronizasiyası.</li>
           </ul>
         </details>
@@ -271,16 +274,24 @@
 
       <section class="tab-panel" data-panel="device">
         <div id="native-tools">
-          <h3>İcazələr və asistan</h3>
+          <h3>İcazə mərkəzi</h3>
+          <p class="hint" id="perm-summary">Yoxlanılır…</p>
+          <ul class="perm-list" id="perm-list"></ul>
           <div class="btn-row">
-            <button class="btn small" id="btn-perms" type="button">İcazələri ver</button>
-            <button class="btn small" id="btn-assistant" type="button">Rəqəmsal asistan et</button>
-            <button class="btn small ghost" id="btn-overlay" type="button">Üst qat icazəsi</button>
+            <button class="btn small" id="btn-perms" type="button">İcazə pəncərəsini aç</button>
+            <button class="btn small ghost" id="btn-assistant" type="button">Rəqəmsal asistan et</button>
             <button class="btn small ghost" id="btn-assistant-settings" type="button">Asistan ayarları</button>
           </div>
           <p class="hint" id="assistant-status">Yoxlanılır…</p>
+
+          <h3>Tətbiqlər</h3>
+          <div class="field">
+            <label for="st-youtube">YouTube versiyası</label>
+            <select id="st-youtube"></select>
+          </div>
+          <p class="hint" id="st-youtube-hint">Yoxlanılır…</p>
         </div>
-        <p class="hint">Cihaz əmrləri yalnız APK-da tam işləyir. Brauzerdə fənər və bildiriş kimi imkanlar məhduddur.</p>
+        <p class="hint">İcazələr səssizcə verilmir — hər biri Android-in öz pəncərəsi ilə təsdiqlənir. Cihaz əmrləri yalnız APK-da tam işləyir.</p>
       </section>
 
       <section class="tab-panel" data-panel="data">

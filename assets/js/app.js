@@ -1008,9 +1008,6 @@ async function handleDevelopmentClick(event) {
       setEvolutionKill(false);
       ui.toast('Kill switch sıfırlandı.');
       break;
-    case 'create':
-      createDevelopmentTaskFromPanel();
-      break;
     case 'approve': {
       const task = development.approve(id, 'Panelden təsdiqləndi.');
       if (!task) { ui.toast('Bu tapşırıq təsdiq mərhələsində deyil.', 'err'); break; }
@@ -1056,17 +1053,6 @@ async function handleDevelopmentClick(event) {
     default:
       break;
   }
-}
-
-async function createDevelopmentTaskFromPanel() {
-  const input = $('#dev-goal');
-  const text = input?.value.trim();
-  if (!text) return;
-  input.value = '';
-  const reply = await tryDevelopmentRequest(text);
-  if (!reply) { ui.toast('Bu mətn inkişaf tapşırığı kimi başa düşülmədi.', 'err'); return; }
-  ui.addJarvisMessage(reply);
-  store.addMessage({ role: 'assistant', content: reply });
 }
 
 /** Cihaz əmri uğursuz olanda sadə səbəb + mümkün həll. */
@@ -1368,6 +1354,8 @@ function openSettings() {
   ui.renderDiagnostics(store.listDiagnostics());
   refreshEvolutionLabel();
   refreshDevelopmentPanel();
+  refreshPermissions();
+  refreshApps();
   $('#st-key-groq').value = store.state.settings.providerKeys?.groq || '';
   $('#st-key-openai').value = store.state.settings.providerKeys?.openai || '';
   $('#st-key-openrouter').value = store.state.settings.providerKeys?.openrouter || '';
@@ -1518,6 +1506,47 @@ function refreshAssistantState() {
   }
 }
 
+function refreshPermissions() {
+  if (!$('#perm-list')) return;
+  const nb = nativeBridge();
+  if (!nb?.permissionReport) {
+    ui.renderPermissions([]);
+    return;
+  }
+  try {
+    ui.renderPermissions(JSON.parse(nb.permissionReport() || '[]'));
+  } catch {
+    ui.renderPermissions([]);
+  }
+}
+
+function refreshApps() {
+  const sel = $('#st-youtube');
+  const hint = $('#st-youtube-hint');
+  if (!sel) return;
+  const nb = nativeBridge();
+  if (!nb?.youtubeVariants) {
+    sel.innerHTML = '<option value="">APK tələb olunur</option>';
+    sel.disabled = true;
+    if (hint) hint.textContent = 'Tətbiq aşkarlanması yalnız APK-da işləyir.';
+    return;
+  }
+  try {
+    const rows = JSON.parse(nb.youtubeVariants() || '[]');
+    sel.disabled = !rows.length;
+    sel.innerHTML = rows.length
+      ? rows.map((r) => `<option value="${r.package}" ${r.active ? 'selected' : ''}>${r.label}${r.revanced ? ' (ReVanced)' : ''} — ${r.package}</option>`).join('')
+      : '<option value="">YouTube tapılmadı</option>';
+    if (hint) {
+      hint.textContent = rows.length
+        ? `Aşkarlandı: ${rows.length} YouTube variantı. Seçim axtarış və açılış üçün istifadə olunur.`
+        : 'Cihazda YouTube/ReVanced tapılmadı.';
+    }
+  } catch {
+    if (hint) hint.textContent = 'Tətbiq siyahısı oxunmadı.';
+  }
+}
+
 function bindEvents() {
   const input = $('#input');
   input.addEventListener('input', () => autoGrow(input));
@@ -1575,9 +1604,6 @@ function bindEvents() {
 
   // İnkişaf sistemi paneli (panel yenidən render olunur — hadisələr delegasiya ilə)
   $('#dev-panel')?.addEventListener('click', (e) => handleDevelopmentClick(e));
-  $('#dev-panel')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target?.id === 'dev-goal') createDevelopmentTaskFromPanel();
-  });
   $('#btn-drawer-close').addEventListener('click', () => ui.closeDrawer());
   $('#chat-new')?.addEventListener('click', newChat);
   $('#chat-list')?.addEventListener('click', (e) => {
@@ -1644,6 +1670,25 @@ function bindEvents() {
     ui.toast('Google Drive bağlantısı kəsildi.');
     refreshDriveStatus();
     refreshStatusPanel();
+  });
+
+  $('#perm-list')?.addEventListener('click', (e) => {
+    const btn = e.target.closest?.('[data-perm]');
+    if (!btn || !btn.dataset.permAction) return;
+    const nb = nativeBridge();
+    if (!nb) { ui.toast('İcazələr yalnız APK-da idarə olunur.', 'err'); return; }
+    if (btn.dataset.permAction === 'runtime') nb.requestPermissionsNow?.();
+    else nb.openPermissionSettings?.(btn.dataset.perm);
+    setTimeout(() => { refreshPermissions(); refreshAssistantState(); }, 1400);
+  });
+
+  $('#st-youtube')?.addEventListener('change', (e) => {
+    const pkg = e.target.value;
+    const nb = nativeBridge();
+    if (!pkg || !nb?.setPreferredApp) return;
+    nb.setPreferredApp('youtube', pkg);
+    ui.toast('YouTube seçimi yadda saxlanıldı.');
+    refreshApps();
   });
 
   $('#btn-perms')?.addEventListener('click', () => {

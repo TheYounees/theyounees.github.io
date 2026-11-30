@@ -1,7 +1,7 @@
 # NOVA — Neural Operating & Virtual Assistant
 
 **Canlı sayt:** <https://theyounees.github.io/>
-**APK:** <https://theyounees.github.io/jarvis-release.apk>
+**APK:** <https://theyounees.github.io/NOVA-release.apk> (köhnə `jarvis-release.apk` linki də işləyir)
 
 Azərbaycan dilində danışan, sizi tanıyan, yadda saxlayan və cihazınızı idarə edən şəxsi köməkçi.
 Veb tətbiq saf HTML/CSS/JavaScript-dir və GitHub Pages-də işləyir; bütün yaddaş cihazda qalır.
@@ -15,10 +15,10 @@ Veb tətbiq saf HTML/CSS/JavaScript-dir və GitHub Pages-də işləyir; bütün 
 | Sahə | Dəyər |
 | --- | --- |
 | Versiya | 3.3 |
-| VersionCode | 27 |
+| VersionCode | 28 |
 | Package | `az.jarvis.app` (dəyişməz) |
 | Min / target SDK | 26 / 34 |
-| APK | `jarvis-release.apk` (release imzalı) |
+| APK | `NOVA-release.apk` (release imzalı; `jarvis-release.apk` köhnə link üçün eyni fayl) |
 | İmza sertifikatı (SHA-256) | `4B:0B:D4:69:E2:91:72:65:B6:36:6F:28:B3:D9:7B:EA:0E:B1:CA:73:53:2D:A5:6C:F0:5A:F4:32:9C:7C:68:73` |
 | APK SHA-256 | `release.json` faylında (build-dən sonra yazılır) |
 
@@ -134,7 +134,7 @@ export JAVA_HOME=/yol/jdk ANDROID_SDK_ROOT=/yol/android-sdk
 
 cd android/optimize && npm ci        # esbuild (minifikasiya) üçün bir dəfə
 cd ../..
-VERSION_CODE=27 VERSION_NAME=3.3 bash android/build.sh release   # → jarvis-release.apk
+VERSION_CODE=28 VERSION_NAME=3.3 bash android/build.sh release   # → NOVA-release.apk
 ```
 
 Bulud build: **Actions → NOVA APK release → Run workflow**. Lazım olan secrets:
@@ -156,11 +156,13 @@ Bulud build: **Actions → NOVA APK release → Run workflow**. Lazım olan secr
 
 ## Versiya tarixçəsi
 
-- **3.3** (versionCode 27) — NOVA Evolution (sandbox inkişaf, statik yoxlama, təsdiq, rollback, kill
+- **3.3** (versionCode 28) — NOVA Evolution (sandbox inkişaf, statik yoxlama, təsdiq, rollback, kill
   switch); strukturlaşdırılmış cihaz niyyətləri və yeni native körpü (səs, media, kamera, tətbiq
   axtarışı); şəkillərin kiçildilməsi və vision-only router; Drive sessiyasının refresh token ilə
   davam etməsi; yığcam yan menyu, söhbət axtarışı, tək Tənzimləmələr girişi; GitHub Actions APK build;
-  `tests/core.test.mjs` nüvə testləri.
+  `tests/core.test.mjs` nüvə testləri. Build 28: real icazə mərkəzi (vəziyyət + birbaşa sistem ayarı),
+  YouTube/ReVanced aşkarlanması və seçimi, inkişaf menyusunun yalnız aktivləşdirmə + kill switch +
+  tarixçəyə endirilməsi, APK adının `NOVA-release.apk` olması.
 - **3.2** (versionCode 26) — NOVA brendinqi; model router (mürəkkəblik → səviyyə, provayder fallback,
   xəta növünə uyğun limitli retry); Gemini çıxarıldı; söhbət ekranı təmizləndi (texniki hadisələr
   diaqnostikaya); yığcam UI və tablı tənzimləmələr; Drive ikiistiqamətli birləşdirmə + tombstone +

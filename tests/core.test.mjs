@@ -1,5 +1,6 @@
 /* NOVA 3.3 — nüvə testləri. Xarici asılılıq yoxdur: node tests/core.test.mjs */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { parseIntent, INTENT, fold } from '../assets/js/intent.js';
 import { classifyTask, buildPlan, errorKind, retryPolicy, COMPLEXITY } from '../assets/js/router.js';
 import { locateFiles, makePlan, verifyCode, DevelopmentSystem, DEV_STATUS } from '../assets/js/evolution.js';
@@ -194,6 +195,37 @@ test('kill switch olmadan təsdiq tələb olunur', () => {
   assert.equal(dev.get(task.id).status, DEV_STATUS.READY);
   assert.equal(dev.get(task.id).appliedVersion, null);
 });
+
+console.log('buraxılış və native körpü');
+
+const repoFile = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+
+test('manifest, config və release.json versiyası uyğundur', () => {
+  const manifest = repoFile('android/AndroidManifest.xml');
+  const config = repoFile('assets/js/config.js');
+  const release = JSON.parse(repoFile('release.json'));
+  const code = Number(/android:versionCode="(\d+)"/.exec(manifest)[1]);
+  assert.equal(config.includes(`versionCode: ${code}`), true);
+  assert.equal(release.versionCode, code);
+  assert.equal(release.apk, 'NOVA-release.apk');
+  assert.equal(/package="az\.jarvis\.app"/.test(manifest), true);
+});
+
+test('icazə mərkəzi və ReVanced körpüsü native-də mövcuddur', () => {
+  const java = repoFile('android/src/az/jarvis/app/MainActivity.java');
+  for (const method of ['permissionReport', 'openPermissionSettings', 'youtubeVariants', 'setPreferredApp', 'installedAppsJson']) {
+    assert.ok(java.includes(method), method);
+  }
+  assert.ok(java.includes('preferredYouTubePackage'));
+  assert.ok(!java.includes('pkg = "com.google.android.youtube";'), 'YouTube paketi sərt kodlanmamalıdır');
+});
+
+test('sayt NOVA APK-sına yönəlir, köhnə link qorunur', () => {
+  const html = repoFile('index.html');
+  assert.ok(html.includes('href="NOVA-release.apk"'));
+  assert.ok(!html.includes('href="jarvis-release.apk"'));
+});
+
 
 console.log(`\n${passed} test keçdi`);
 if (process.exitCode) console.error('BƏZİ TESTLƏR UĞURSUZ');
