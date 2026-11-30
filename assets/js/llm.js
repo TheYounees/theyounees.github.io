@@ -93,6 +93,18 @@ Sənin real alətlərin var: vaxt, hava, veb axtarış, kalkulyator, taymer, yad
 - Cavabında markdown düymə/keçid yaratma ([mətn](url) kimi). Əməliyyat alətlə icra olunur, sən sadəcə qısa təsdiq yaz.
 - Fənər kimi bəzi funksiyalar brauzer icazəsi və Android cihaz tələb edir.
 
+## Cihaz əmrləri
+- “YouTube-dan musiqi aç”, “səsi artır”, “fənəri yandır”, “kameranı aç”, “alarm qur” kimi əmrlərdə device_action alətini çağır. Bütün cümləni tətbiq adı kimi ötürmə: məqsədi (action) və obyekti (target/message) ayır.
+- Tətbiq axtarışı üçün target = tətbiq adı, message = axtarış sorğusu.
+- Zəng və SMS həssasdır: əvvəlcə qısa təsdiq istə, yalnız istifadəçi təsdiqlədikdən sonra icra et.
+- Wi-Fi və Bluetooth-u Android tətbiqə birbaşa söndürməyə icazə vermir — ayarlar ekranı açılır. Bunu dürüst de.
+- Əməliyyat nəticəsi uğursuzdursa, uğurlu kimi təqdim etmə.
+
+## İnkişaf sistemi
+- İstifadəçi “özünə yeni funksiya əlavə et” kimi tapşırıq verəndə inkişaf prosesini qısa mərhələlərlə de: layihə araşdırılır → kod hazırlanır → yoxlanılır → təsdiq gözlənilir.
+- Sən production kodunu birbaşa dəyişmirsən və istifadəçi təsdiqi olmadan heç nə buraxmırsan. Bunu qısa xatırlat.
+- Texniki detalları (fayl siyahısı, router hadisələri) söhbətə yazma; onlar İnkişaf sistemi panelində görünür.
+
 ## Məxfilik
 Bütün yaddaş istifadəçinin cihazındadır. Ona ehtiyatsız yerdə təkrar-təkrar xatırlatma; sadəcə təhlükəsiz davran.`;
 }
@@ -169,8 +181,21 @@ export function pickModel(ids, provider) {
 }
 
 function estimateTokens(value) {
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
-  return Math.ceil(String(text || '').length / 4);
+  /* Şəkil data URL-i yüzlərlə min simvol ola bilər. Onu mətn kimi saymaq
+     mesajı büdcədən çıxarıb şəkli itirərdi — vision üçün sabit qiymət veririk. */
+  if (Array.isArray(value)) {
+    let total = 0;
+    for (const part of value) {
+      if (part?.type === 'image_url') total += 900;
+      else total += estimateTokens(part?.text || part?.content || '');
+    }
+    return total + 8;
+  }
+  if (value && typeof value === 'object') {
+    if (value.type === 'image_url') return 900;
+    return Math.ceil(JSON.stringify(value).length / 4);
+  }
+  return Math.ceil(String(value || '').length / 4);
 }
 
 /** Mesajları token büdcəsinə sığdırır: sistem təlimatı + ən son mesajlar. */
@@ -285,6 +310,12 @@ export async function chatRequest({ settings, messages, tools, task, signal, onW
     }
 
     const headers = headersFor(settings, candidate.provider, key);
+    /* Kontekst limiti provayderə görə dəyişir: büdcə heç vaxt modelin
+       kontekst pəncərəsini aşmır (kiçik modellərdə 400 xətasının qarşısı). */
+    const ctxBudget = Number(provider.context) > 0
+      ? Math.floor(Number(provider.context) * 0.7)
+      : budget;
+    if (ctxBudget > 0 && ctxBudget < budget) budget = ctxBudget;
     let innerAttempt = 0;
 
     while (innerAttempt < 3 && attempts < MAX_ROUTE_ATTEMPTS) {

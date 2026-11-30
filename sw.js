@@ -1,6 +1,6 @@
 /* NOVA service worker — yalnız tətbiq qabığını keşləyir.
    API sorğuları heç vaxt keşlənmir, şəxsi məlumat diskə yazılmır. */
-const CACHE = 'nova-shell-v7';
+const CACHE = 'nova-shell-v8';
 const SHELL = [
   './',
   './index.html',

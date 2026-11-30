@@ -1,6 +1,7 @@
 /* İnterfeys: mesajlar, vizualizator, panel, tənzimləmələr. */
 
 import { CAPABILITIES, PROVIDERS, QUICK_ACTIONS } from './config.js';
+import { DEV_STATUS_LABEL } from './evolution.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -310,11 +311,15 @@ class UI {
   renderCapabilities() {
     const list = $('#cap-list');
     if (!list) return;
+    const native = Boolean(window.JarvisNative?.available?.());
     const supports = {
       speech: Boolean(window.SpeechRecognition || window.webkitSpeechRecognition),
       tts: 'speechSynthesis' in window,
-      torch: Boolean(navigator.mediaDevices?.getUserMedia),
-      bluetooth: Boolean(navigator.bluetooth),
+      torch: Boolean(navigator.mediaDevices?.getUserMedia) || native,
+      volume: native,
+      media: native,
+      apps: native,
+      bluetooth: Boolean(navigator.bluetooth) || native,
       share: Boolean(navigator.share),
       notify: 'Notification' in window,
       geolocation: Boolean(navigator.geolocation),
@@ -379,14 +384,24 @@ class UI {
   }
 
   /* ---- söhbətlər ---- */
-  renderChats(chats, activeId) {
+  renderChats(chats, activeId, query = '') {
     const list = $('#chat-list');
+    const emptyHint = $('#chat-empty-hint');
     if (!list) return;
-    if (!chats?.length) {
-      list.innerHTML = '<li class="mem-empty">Hələ söhbət yoxdur.</li>';
+    const needle = String(query || '').trim().toLowerCase();
+    const filtered = needle
+      ? (chats || []).filter((c) => {
+        if (String(c.title || '').toLowerCase().includes(needle)) return true;
+        return (c.messages || []).some((m) => String(m.content || '').toLowerCase().includes(needle));
+      })
+      : (chats || []);
+
+    if (emptyHint) emptyHint.hidden = !(needle && !filtered.length);
+    if (!filtered.length) {
+      list.innerHTML = needle ? '' : '<li class="chat-empty">Hələ söhbət yoxdur.</li>';
       return;
     }
-    list.innerHTML = chats.map((c) => {
+    list.innerHTML = filtered.map((c) => {
       const active = c.id === activeId ? ' active' : '';
       const count = (c.messages || []).length;
       return `<li class="chat-item${active}" data-chat="${c.id}">
@@ -395,6 +410,117 @@ class UI {
         <button class="chat-del" data-chat-del="${c.id}" aria-label="Sil">×</button>
       </li>`;
     }).join('');
+  }
+
+  /* ---- yan menyu bölməläri ---- */
+  showSide(name) {
+    if (!name) return;
+    for (const tab of $$('.side-tab')) tab.classList.toggle('active', tab.dataset.side === name);
+    for (const panel of $$('.side-panel')) panel.classList.toggle('active', panel.dataset.sidePanel === name);
+  }
+
+  setDrawerVersion(version) {
+    const el = $('#drawer-version');
+    if (el) el.textContent = version || '';
+  }
+
+  /* ---- inkişaf sistemi paneli ---- */
+  renderDevelopment({ gate = {}, stats = {}, tasks = [], version = '' } = {}) {
+    const host = $('#dev-panel');
+    if (!host) return;
+    const kill = Boolean(gate.kill);
+    const enabled = Boolean(gate.enabled);
+    const stateClass = kill ? 'kill' : enabled ? 'on' : '';
+    const stateText = kill ? 'kill switch aktiv' : enabled ? 'aktiv — sandbox rejimi' : 'söndürülüb';
+
+    const gateHtml = `
+      <div class="dev-gate">
+        <div class="dev-state ${stateClass}"><span class="dot"></span><span>${stateText}</span></div>
+        <h3>NOVA Evolution</h3>
+        <p>Özünü təkmilləşdirmə defolt olaraq söndürülüb. Aktivləşdirdikdən sonra NOVA yalnız sandbox-da kod hazırlayır, statik yoxlamadan keçirir və heç vaxt təsdiqiniz olmadan buraxılışa düşmür.</p>
+        <div class="btn-row">
+          ${enabled && !kill
+            ? '<button class="btn small ghost" data-dev-action="optout" type="button">Söndür</button>'
+            : '<button class="btn small primary" data-dev-action="optin" type="button">İnkişafı aktivləşdir</button>'}
+          ${kill
+            ? '<button class="btn small" data-dev-action="resume" type="button">Kill switch-i sıfırla</button>'
+            : '<button class="btn small danger" data-dev-action="kill" type="button">Kill switch</button>'}
+        </div>
+      </div>`;
+
+    const newHtml = `
+      <div class="dev-new">
+        <input id="dev-goal" type="text" placeholder="Yeni funksiya: “səsli idarəetmə əlavə et”" ${enabled && !kill ? '' : 'disabled'} />
+        <button class="btn small primary" data-dev-action="create" type="button" ${enabled && !kill ? '' : 'disabled'}>Göndər</button>
+      </div>`;
+
+    const card = (task, compact = false) => {
+      const badgeClass = task.status === 'ready' ? 'ready' : (task.status === 'failed' || task.status === 'rolled-back') ? 'failed' : task.status === 'applied' ? 'applied' : '';
+      const when = new Date(Number(task.updatedAt || task.createdAt || 0));
+      const stamp = `${String(when.getDate()).padStart(2, '0')}.${String(when.getMonth() + 1).padStart(2, '0')} ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`;
+      const files = (task.files || []).map((f) => f.path).join(', ');
+      const actions = [];
+      if (task.status === 'ready') {
+        actions.push('<button class="btn small primary" data-dev-action="approve" data-dev-id="' + task.id + '" type="button">Təsdiq et</button>');
+        actions.push('<button class="btn small ghost" data-dev-action="reject" data-dev-id="' + task.id + '" type="button">Rədd et</button>');
+      }
+      if (task.status === 'approved') {
+        actions.push('<button class="btn small primary" data-dev-action="apply" data-dev-id="' + task.id + '" type="button">Buraxılışa ver</button>');
+      }
+      if (['ready', 'approved', 'applied', 'failed'].includes(task.status)) {
+        actions.push('<button class="btn small ghost" data-dev-action="rollback" data-dev-id="' + task.id + '" type="button">Geri qaytar</button>');
+      }
+      if (task.status === 'needs-brain' || task.status === 'failed') {
+        actions.push('<button class="btn small ghost" data-dev-action="retry" data-dev-id="' + task.id + '" type="button">Yenidən cəhd et</button>');
+      }
+      if (task.patch) {
+        actions.push('<button class="btn small ghost" data-dev-action="patch" data-dev-id="' + task.id + '" type="button">Patch</button>');
+      }
+      const steps = compact ? '' : `<ol class="dev-task-steps">${(task.plan || []).map((p) => `<li>${esc(p.step)} — <span class="dev-tag">${esc(p.detail)}</span></li>`).join('')}</ol>`;
+      const checks = (!compact && task.checks?.length)
+        ? `<ul class="dev-checks">${task.checks.map((c) => `<li><span class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'}</span><span>${esc(c.name)}: ${esc(c.detail)}</span></li>`).join('')}</ul>`
+        : '';
+      return `<div class="dev-task" data-dev-task="${task.id}">
+        <div class="dev-task-top">
+          <span class="dev-task-title">${esc(task.title || task.goal || 'Tapşırıq')}</span>
+          <span class="dev-badge ${badgeClass}">${esc(DEV_STATUS_LABEL[task.status] || task.status)}</span>
+        </div>
+        <div class="dev-task-meta"><span>${stamp}</span>${task.appliedVersion ? `<span>v${esc(task.appliedVersion)}</span>` : ''}${task.patch ? `<span>${task.patch.length} simvol</span>` : ''}</div>
+        ${files && !compact ? `<div class="dev-task-files">${esc(files)}</div>` : ''}
+        ${steps}${checks}
+        <div class="dev-task-actions">${actions.join('')}</div>
+      </div>`;
+    };
+
+    const active = tasks.filter((t) => ['draft', 'verifying', 'ready', 'approved', 'needs-brain', 'failed'].includes(t.status));
+    const prepared = tasks.filter((t) => ['ready', 'approved', 'applied'].includes(t.status));
+    const history = tasks;
+    const applied = tasks.filter((t) => ['applied', 'rolled-back'].includes(t.status));
+
+    host.innerHTML = `${gateHtml}${newHtml}
+      <details class="sub-card" open>
+        <summary>Kodlaşdırma prosesi <span class="count">${active.length}</span></summary>
+        ${active.length ? active.map((t) => card(t, t.status !== 'ready')).join('') : '<p class="dev-empty">Aktiv tapşırıq yoxdur. Söhbətdə və ya yuxarıdaki sahədə yeni funksiya istəyin.</p>'}
+      </details>
+      <details class="sub-card">
+        <summary>Hazırlanmış funksiyalar <span class="count">${prepared.length}</span></summary>
+        ${prepared.length ? prepared.map((t) => card(t, true)).join('') : '<p class="dev-empty">Hələ hazır funksiya yoxdur.</p>'}
+      </details>
+      <details class="sub-card">
+        <summary>İnkişaf tarixçəsi <span class="count">${history.length}</span></summary>
+        ${history.length ? history.map((t) => card(t, true)).join('') : '<p class="dev-empty">Tarixçə boşdur.</p>'}
+      </details>
+      <details class="sub-card">
+        <summary>İnkişaf yaddaşı</summary>
+        <p class="dev-empty">Cəmi ${stats.total || 0} tapşırıq · təsdiq gözləyən ${stats.ready || 0} · buraxılışda ${stats.applied || 0} · uğursuz/geri qaytarılmış ${stats.failed || 0}.</p>
+        <p class="dev-empty">Toxunulan modullar: ${(stats.files || []).length ? (stats.files || []).map((f) => `<span class="dev-tag">${esc(f)}</span>`).join(' ') : 'hələ yoxdur'}.</p>
+        <p class="dev-empty">Yaddaşda API açarı, token və şəxsi məlumat saxlanılmır.</p>
+      </details>
+      <details class="sub-card">
+        <summary>Versiyalar və geri qaytarma <span class="count">${applied.length}</span></summary>
+        ${applied.length ? applied.map((t) => card(t, true)).join('') : '<p class="dev-empty">Buraxılmış inkişaf dəyişikliyi yoxdur.</p>'}
+        <p class="dev-empty">Cari versiya: ${esc(version || '—')}. Hər buraxılış öz commit-i və APK hash-i ilə qeyd olunur.</p>
+      </details>`;
   }
 
   /* ---- yaddaş paneli ---- */

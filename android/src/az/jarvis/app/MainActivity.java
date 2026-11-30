@@ -418,6 +418,137 @@ public class MainActivity extends Activity {
             return "{\"ok\":false,\"reason\":\"not_found\"}";
         }
 
+        /** Səs səviyyəsi: up, down, set (0–100), mute, unmute. Nəticə yoxlanılır. */
+        @JavascriptInterface
+        public String volume(String direction, int level) {
+            try {
+                AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                if (am == null) return "{\"ok\":false,\"error\":\"Səs xidməti əlçatan deyil.\"}";
+                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                String dir = direction == null ? "up" : direction.toLowerCase();
+                int target = cur;
+                if ("set".equals(dir) && level >= 0) {
+                    target = Math.round(max * Math.min(100, Math.max(0, level)) / 100f);
+                } else if ("up".equals(dir)) {
+                    target = Math.min(max, cur + 2);
+                } else if ("down".equals(dir)) {
+                    target = Math.max(0, cur - 2);
+                } else if ("mute".equals(dir)) {
+                    target = 0;
+                } else if ("unmute".equals(dir)) {
+                    target = Math.max(1, max / 3);
+                }
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+                int now = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                JSONObject o = new JSONObject();
+                // Sistem dəyişikliyi qəbul etməyibsə, uğur kimi göstərmirik.
+                if (now != target) {
+                    o.put("ok", false);
+                    o.put("level", max > 0 ? Math.round(now * 100f / max) : 0);
+                    o.put("error", "Sistem səs səviyyəsini dəyişməyə icazə vermədi (Rahatsız etmə rejimi?).");
+                } else {
+                    o.put("ok", true);
+                    o.put("level", max > 0 ? Math.round(now * 100f / max) : 0);
+                }
+                return o.toString();
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":\"Səs səviyyəsini dəyişmək alınmadı.\"}";
+            }
+        }
+
+        /** Media: play, pause, next, previous — media düymələri kimi göndərilir. */
+        @JavascriptInterface
+        public String media(String command) {
+            try {
+                AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                if (am == null) return "{\"ok\":false,\"error\":\"Media xidməti əlçatan deyil.\"}";
+                String cmd = command == null ? "play" : command.toLowerCase();
+                int code;
+                if ("pause".equals(cmd) || "stop".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_PAUSE;
+                else if ("next".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_NEXT;
+                else if ("previous".equals(cmd) || "prev".equals(cmd)) code = KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+                else code = KeyEvent.KEYCODE_MEDIA_PLAY;
+                long now = android.os.SystemClock.uptimeMillis();
+                am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0));
+                am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0));
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("command", cmd);
+                return o.toString();
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":\"Media əmri göndərilmədi.\"}";
+            }
+        }
+
+        /** Tətbiq içində axtarış: YouTube/Spotify/Xəritə dəstəklənir. */
+        @JavascriptInterface
+        public String searchInApp(String app, String query) {
+            try {
+                String key = app == null ? "" : app.toLowerCase().trim();
+                String q = query == null ? "" : query.trim();
+                String pkg = null;
+                String url = null;
+                String label = app == null ? "" : app;
+                if (key.contains("youtube") || key.contains("yutub")) {
+                    pkg = "com.google.android.youtube";
+                    label = "YouTube";
+                    url = "https://www.youtube.com/results?search_query=" + Uri.encode(q);
+                } else if (key.contains("spotify")) {
+                    pkg = "com.spotify.music";
+                    label = "Spotify";
+                    url = "https://open.spotify.com/search/" + Uri.encode(q);
+                } else if (key.contains("xerite") || key.contains("maps")) {
+                    pkg = "com.google.android.apps.maps";
+                    label = "Xəritə";
+                    url = "https://www.google.com/maps/search/" + Uri.encode(q);
+                }
+                if (url == null) {
+                    // Digər tətbiqlərdə daxili axtarış üçün ümumi API yoxdur — tətbiqi açırıq.
+                    String resolved = resolvePackage(key);
+                    if (resolved != null && launchPackage(resolved)) {
+                        JSONObject o = new JSONObject();
+                        o.put("ok", true);
+                        o.put("label", labelOf(resolved));
+                        o.put("note", "in-app-search-unsupported");
+                        return o.toString();
+                    }
+                    return "{\"ok\":false,\"error\":\"Tətbiq tapılmadı.\"}";
+                }
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                if (pkg != null && isPackageInstalled(pkg)) i.setPackage(pkg);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("label", label);
+                o.put("query", q);
+                return o.toString();
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":\"Axtarış açılmadı.\"}";
+            }
+        }
+
+        /** Kamera tətbiqini açır (şəkil çəkmək üçün sistem kamerası). */
+        @JavascriptInterface
+        public String camera() {
+            try {
+                Intent i = new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return "{\"ok\":true}";
+            } catch (Exception e) {
+                try {
+                    Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                    return "{\"ok\":true}";
+                } catch (Exception ignored) {
+                    return "{\"ok\":false,\"error\":\"Kamera açılmadı.\"}";
+                }
+            }
+        }
+
         @JavascriptInterface
         public void dial(String number) {
             try {

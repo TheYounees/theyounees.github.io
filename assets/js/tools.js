@@ -477,8 +477,11 @@ export const TOOL_DEFS = [
         properties: {
           action: {
             type: 'string',
-            enum: ['torch_on', 'torch_off', 'bluetooth', 'call', 'sms', 'open_app', 'music', 'notify', 'vibrate', 'clipboard_copy', 'location', 'battery', 'share', 'open_settings', 'alarm', 'navigate']
+            enum: ['torch_on', 'torch_off', 'volume', 'media', 'bluetooth', 'call', 'sms', 'open_app', 'app_search', 'music', 'camera', 'notify', 'vibrate', 'clipboard_copy', 'location', 'battery', 'share', 'open_settings', 'alarm', 'navigate']
           },
+          direction: { type: 'string', description: 'volume üçün: up, down, set, mute, unmute' },
+          command: { type: 'string', description: 'media üçün: play, pause, next, previous' },
+          level: { type: 'number', description: 'volume üçün 0–100 səviyyə' },
           target: { type: 'string', description: 'Nömrə, tətbiq adı, mətn, ayar adı (bluetooth, wifi, sound) və ya axtarış sözü' },
           message: { type: 'string', description: 'SMS mətni və ya bildiriş mətni' },
           app: { type: 'string', description: 'Naviqasiya tətbiqi: waze, yandex, google (istəyə bağlı)' },
@@ -504,6 +507,72 @@ async function deviceAction(args) {
   switch (action) {
     case 'torch_on': return setTorch(true);
     case 'torch_off': return setTorch(false);
+
+    case 'volume': {
+      const direction = String(args.direction || 'up').toLowerCase();
+      const level = Number.isFinite(Number(args.level)) ? Number(args.level) : null;
+      if (has('volume')) {
+        try {
+          const info = JSON.parse(bridge.volume(direction, level === null ? -1 : level) || '{}');
+          if (info.ok) {
+            return ok({ message: `${direction === 'mute' ? 'Səs söndürüldü' : direction === 'unmute' ? 'Səs açıldı' : 'Səs səviyyəsi dəyişdi'} — indi ${info.level}%.`, səviyyə: info.level });
+          }
+          return fail(info.error || 'Səs səviyyəsini dəyişmək alınmadı.');
+        } catch { /* brauzerə keç */ }
+      }
+      return fail('Səs səviyyəsi yalnız APK-da idarə olunur (brauzer bunu məhdudlaşdırır).');
+    }
+
+    case 'media': {
+      const command = String(args.command || 'play').toLowerCase();
+      if (has('media')) {
+        try {
+          const info = JSON.parse(bridge.media(command) || '{}');
+          if (info.ok) {
+            const label = { play: 'Oxutma davam edir', pause: 'Musiqi dayandırıldı', next: 'Növbəti trek', previous: 'Əvvəlki trek' }[command] || 'Media əmri göndərildi';
+            return ok({ message: `${label}.` });
+          }
+          return fail(info.error || 'Media əmri icra olunmadı.');
+        } catch { /* brauzerə keç */ }
+      }
+      return fail('Media idarəetməsi yalnız APK-da işləyir.');
+    }
+
+    case 'camera': {
+      if (has('camera')) {
+        try {
+          const res = JSON.parse(bridge.camera() || '{}');
+          if (res.ok) return ok({ message: 'Kamera açıldı.' });
+          return fail(res.error || 'Kamera açılmadı.');
+        } catch { /* brauzerə keç */ }
+      }
+      return fail('Kamera yalnız APK-da birbaşa açılır.');
+    }
+
+    case 'app_search': {
+      const appName = String(args.app || args.target || '').trim();
+      const query = String(args.query || args.message || '').trim();
+      if (!appName) return fail('Hansı tətbiqdə axtarım?');
+      if (has('searchInApp')) {
+        try {
+          const res = JSON.parse(bridge.searchInApp(appName, query) || '{}');
+          if (res.ok) {
+            rememberApp(res.label || appName, query);
+            return ok({
+              message: `${res.label || appName} açıldı${query ? ` — “${query}” axtarışı göstərilir` : ''}.`,
+              tətbiq: res.label || appName,
+              sorğu: query || null
+            });
+          }
+          return fail(res.error || `«${appName}» içində axtarış açılmadı.`);
+        } catch { /* brauzerə keç */ }
+      }
+      const link = appLink(appName, query);
+      return ok({
+        message: `${link.label} açılır — “${query}”.`,
+        action: { href: link.href, label: `${link.label}: ${query}` }
+      });
+    }
 
     case 'bluetooth': {
       if (!navigator.bluetooth) {
@@ -579,6 +648,12 @@ async function deviceAction(args) {
 
     case 'music': {
       const query = target || message || '';
+      if (query && has('searchInApp')) {
+        try {
+          const res = JSON.parse(bridge.searchInApp('youtube', query) || '{}');
+          if (res.ok) return ok({ message: `YouTube açıldı — “${query}” axtarışı hazırdır.` });
+        } catch { /* aşağıdakı üsula keç */ }
+      }
       if (has('openApp') && !query) {
         try { if (bridge.openApp('spotify')) return ok({ message: 'Spotify açıldı.' }); } catch { /* keç */ }
       }

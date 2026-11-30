@@ -98,88 +98,116 @@
 <!-- Yaddaş / profil paneli -->
 <aside class="drawer" id="drawer" aria-hidden="true">
   <div class="drawer-head">
-    <h2>NOVA</h2>
+    <div class="drawer-brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h2>NOVA</h2>
+        <p class="drawer-sub" id="drawer-version">3.3</p>
+      </div>
+    </div>
     <button class="icon-btn" id="btn-drawer-close" aria-label="Bağla">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
     </button>
   </div>
 
+  <div class="sidebar-actions">
+    <button class="btn primary wide" id="chat-new" type="button">+ Yeni söhbət</button>
+    <label class="chat-search-wrap">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4 4" /></svg>
+      <input id="chat-search" type="search" placeholder="Söhbət axtar…" autocomplete="off" aria-label="Söhbət axtar" />
+    </label>
+  </div>
+
+  <nav class="side-nav" role="tablist" aria-label="Yan menyu">
+    <button class="side-tab active" data-side="chats" role="tab" type="button">Söhbətlər</button>
+    <button class="side-tab" data-side="memory" role="tab" type="button">Yaddaş</button>
+    <button class="side-tab" data-side="dev" role="tab" type="button">İnkişaf</button>
+    <button class="side-tab" data-side="system" role="tab" type="button">Sistem</button>
+  </nav>
+
   <div class="drawer-body">
-    <section class="card status-card">
-      <h3>Sistem vəziyyəti</h3>
-      <ul class="status-list">
-        <li><span>Model</span><b id="status-model">—</b></li>
-        <li><span>Provayder</span><b id="status-provider">—</b></li>
-        <li><span>API</span><b id="status-api">—</b></li>
-        <li><span>Yaddaş</span><b id="status-memory">—</b></li>
-        <li><span>Drive</span><b id="status-drive">—</b></li>
-        <li><span>Son sinxron</span><b id="status-sync">—</b></li>
-      </ul>
-      <button class="btn small ghost wide" id="status-open-settings" type="button">Tənzimləmələr</button>
-    </section>
-
-    <section class="card">
-      <h3>Söhbətlər <button class="btn small" id="chat-new" style="float:right">+ Yeni</button></h3>
+    <section class="side-panel active" data-side-panel="chats">
       <ul class="chat-list" id="chat-list"></ul>
+      <p class="hint center" id="chat-empty-hint" hidden>Axtarışa uyğun söhbət yoxdur.</p>
     </section>
 
-    <section class="card">
-      <h3>Sizin haqqınızda</h3>
-      <div class="field"><label for="pf-name">Ad</label><input id="pf-name" type="text" autocomplete="name" placeholder="Adınız" /></div>
-      <div class="field"><label for="pf-city">Şəhər</label><input id="pf-city" type="text" placeholder="Bakı" /></div>
-      <div class="field"><label for="pf-interests">Maraqlar (vergüllə)</label><input id="pf-interests" type="text" placeholder="proqramlaşdırma, futbol, astronomiya" /></div>
-      <div class="field"><label for="pf-about">Qeyd</label><textarea id="pf-about" rows="2" placeholder="NOVA sizin haqqınızda nə bilməlidir?"></textarea></div>
-      <button class="btn primary" id="pf-save">Yadda saxla</button>
+    <section class="side-panel" data-side-panel="memory">
+      <section class="card">
+        <h3>Sizin haqqınızda</h3>
+        <div class="field"><label for="pf-name">Ad</label><input id="pf-name" type="text" autocomplete="name" placeholder="Adınız" /></div>
+        <div class="field"><label for="pf-city">Şəhər</label><input id="pf-city" type="text" placeholder="Bakı" /></div>
+        <div class="field"><label for="pf-interests">Maraqlar (vergüllə)</label><input id="pf-interests" type="text" placeholder="proqramlaşdırma, futbol, astronomiya" /></div>
+        <div class="field"><label for="pf-about">Qeyd</label><textarea id="pf-about" rows="2" placeholder="NOVA sizin haqqınızda nə bilməlidir?"></textarea></div>
+        <button class="btn primary" id="pf-save">Yadda saxla</button>
+      </section>
+
+      <section class="card">
+        <h3>Xatirələr <span class="count" id="facts-count">0</span></h3>
+        <ul class="mem-list" id="facts-list"></ul>
+        <div class="field inline">
+          <input id="fact-input" type="text" placeholder="Yeni xatirə: “Cümə axşamı idmana gedirəm”" />
+          <button class="btn small primary" id="fact-add">Əlavə et</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h3>Qeydlər</h3>
+        <ul class="mem-list" id="notes-list"></ul>
+        <p class="hint">Qeydləri NOVA-dan xahiş edərək də yarada bilərsiniz.</p>
+      </section>
     </section>
 
-    <section class="card">
-      <h3>Xatirələr <span class="count" id="facts-count">0</span></h3>
-      <ul class="mem-list" id="facts-list"></ul>
-      <div class="field inline">
-        <input id="fact-input" type="text" placeholder="Yeni xatirə: “Cümə axşamı idmana gedirəm”" />
-        <button class="btn small primary" id="fact-add">Əlavə et</button>
-      </div>
+    <section class="side-panel" data-side-panel="dev">
+      <div class="dev-panel" id="dev-panel"></div>
     </section>
 
-    <section class="card">
-      <h3>Qeydlər</h3>
-      <ul class="mem-list" id="notes-list"></ul>
-      <p class="hint">Qeydləri NOVA-dan xahiş edərək də yarada bilərsiniz.</p>
-    </section>
-
-    <section class="card">
-      <h3>Cihaz imkanları</h3>
-      <ul class="cap-list" id="cap-list"></ul>
-    </section>
-
-    <section class="card">
-      <h3>Buraxılış</h3>
-      <p class="hint">Versiya <b id="release-version">3.2</b> · <span id="release-date">2026-11-29</span></p>
-      <p class="hint" id="app-version"></p>
-      <p class="hint hidden" id="release-sha-line">APK SHA-256: <code id="release-sha"></code></p>
-      <a class="btn small" id="apk-download" href="jarvis-release.apk" download>APK-nı yüklə</a>
-      <details class="sub-card">
-        <summary>3.2 dəyişiklikləri</summary>
-        <ul class="hint release-notes">
-          <li>NOVA brendinqi; köhnə ad yalnız uyğunluq üçün package ID-də qaldı.</li>
-          <li>Model router: tapşırığın mürəkkəbliyinə görə model, xəta növünə görə limitli fallback.</li>
-          <li>Gemini çıxarıldı; Groq standart provayderdir.</li>
-          <li>Söhbət ekranı təmizləndi — texniki hadisələr diaqnostikaya köçürüldü.</li>
-          <li>Yığcam interfeys, bölmələrə ayrılmış tənzimləmələr və sistem statusu.</li>
-          <li>Google Drive ikiistiqamətli birləşdirmə, tombstone və sinxron öncəsi surət.</li>
-          <li>APK-da JSON ehtiyat nüsxəsi və bərpa native fayl seçicisi ilə.</li>
+    <section class="side-panel" data-side-panel="system">
+      <section class="card">
+        <h3>Sistem vəziyyəti</h3>
+        <ul class="status-list">
+          <li><span>Model</span><b id="status-model">—</b></li>
+          <li><span>Provayder</span><b id="status-provider">—</b></li>
+          <li><span>API</span><b id="status-api">—</b></li>
+          <li><span>Yaddaş</span><b id="status-memory">—</b></li>
+          <li><span>Drive</span><b id="status-drive">—</b></li>
+          <li><span>Son sinxron</span><b id="status-sync">—</b></li>
         </ul>
-      </details>
-      <div class="btn-row">
-        <button class="btn small" id="data-export">İxrac et</button>
-        <button class="btn small" id="data-import">İmport et</button>
-        <button class="btn small danger" id="data-clear">Söhbəti təmizlə</button>
-      </div>
-      <input type="file" id="import-file" accept="application/json,.json,text/plain" hidden />
-      <p class="hint">Bütün yaddaş bu cihazda saxlanılır. API açarları ixrac faylına yazılmır.</p>
+      </section>
+
+      <section class="card">
+        <h3>Cihaz imkanları</h3>
+        <ul class="cap-list" id="cap-list"></ul>
+      </section>
+
+      <section class="card">
+        <h3>Buraxılış</h3>
+        <p class="hint">Versiya <b id="release-version">3.3</b> · <span id="release-date">2026-11-29</span></p>
+        <p class="hint" id="app-version"></p>
+        <p class="hint hidden" id="release-sha-line">APK SHA-256: <code id="release-sha"></code></p>
+        <a class="btn small" id="apk-download" href="jarvis-release.apk" download>APK-nı yüklə</a>
+        <details class="sub-card">
+          <summary>3.3 dəyişiklikləri</summary>
+          <ul class="hint release-notes">
+            <li>NOVA Evolution: sandbox inkişaf sistemi, test, təsdiq və rollback.</li>
+            <li>Ağıllı cihaz idarəetməsi: strukturlaşdırılmış əmrlər, səs, media, kamera, tətbiq axtarışı.</li>
+            <li>Şəkillər real payload kimi göndərilir və avtomatik kiçildilir; vision model avtomatik seçilir.</li>
+            <li>Drive sessiyası refresh token ilə davam edir — təkrar giriş tələb olunmur.</li>
+            <li>Yığcam yan menyu, söhbət axtarışı, tək Tənzimləmələr girişi.</li>
+            <li>GitHub Actions ilə bulud APK build və release sinxronizasiyası.</li>
+          </ul>
+        </details>
+        <div class="btn-row">
+          <button class="btn small" id="data-export">İxrac et</button>
+          <button class="btn small" id="data-import">İmport et</button>
+          <button class="btn small danger" id="data-clear">Söhbəti təmizlə</button>
+        </div>
+        <input type="file" id="import-file" accept="application/json,.json,text/plain" hidden />
+        <p class="hint">Bütün yaddaş bu cihazda saxlanılır. API açarları ixrac faylına yazılmır.</p>
+      </section>
     </section>
   </div>
 </aside>
+
 <div class="scrim" id="scrim" hidden></div>
 
 <!-- Tənzimləmələr -->
@@ -209,12 +237,10 @@
         <div class="field"><label for="st-provider">Provayder</label><select id="st-provider"></select></div>
         <div class="field"><label for="st-key">API açarı</label><input id="st-key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_… / sk-…" /></div>
         <div class="field">
-          <label for="st-model">Model (boş = avtomatik seçim)</label>
-          <div class="model-row">
-            <input id="st-model" type="text" list="model-options" spellcheck="false" placeholder="avtomatik" />
-            <button class="btn small" id="st-model-fetch" type="button" title="Provayderdən model siyahısını çək">Gətir</button>
-          </div>
+          <label for="st-model">Model</label>
+          <input id="st-model" type="text" list="model-options" spellcheck="false" placeholder="avtomatik — NOVA seçir" />
           <datalist id="model-options"></datalist>
+          <p class="hint">Boş saxlayın: NOVA tapşırığın növünə və mürəkkəbliyinə görə modeli özü seçir. Model adı əl ilə yalnız xüsusi hallar üçündür.</p>
         </div>
         <div class="field"><label for="st-base">Baza URL (istəyə bağlı)</label><input id="st-base" type="text" spellcheck="false" placeholder="https://…/v1" /></div>
         <p class="hint" id="st-hint">Açar yalnız bu cihazda saxlanılır və birbaşa provayderə göndərilir.</p>
@@ -287,7 +313,7 @@
         </details>
 
         <h3>Təhlükəsizlik</h3>
-        <p class="hint">Özünü təkmilləşdirmə <b id="evolution-state">söndürülüb</b>. Kill switch və rollback mexanizmi qorunur; heç bir dəyişiklik istifadəçi təsdiqi olmadan tətbiq edilmir.</p>
+        <p class="hint">İnkişaf sistemi <b id="evolution-state">söndürülüb</b>. Kill switch və rollback mexanizmi qorunur; heç bir dəyişiklik istifadəçi təsdiqi olmadan tətbiq edilmir. İdarəetmə yan menyudakı «İnkişaf» bölməsindədir.</p>
       </section>
 
       <div class="btn-row end sticky-actions">

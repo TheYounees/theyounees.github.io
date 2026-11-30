@@ -16,7 +16,9 @@ import {
 import { classifyTask } from './router.js';
 import { TOOL_DEFS, executeTool, getLastApp, getLastNav } from './tools.js';
 import { parseLocalCommand } from './commands.js';
-import { buildSystemPrompt, runTurn, fetchModels, pickModel } from './llm.js';
+import { parseIntent, confirmText, INTENT } from './intent.js';
+import { development, DEV_STATUS, stageSentence } from './evolution.js';
+import { buildSystemPrompt, runTurn, chatRequest, fetchModels, pickModel } from './llm.js';
 import { drive } from './drive.js';
 
 /* ---------------- giriş (parol hash-i ilə) ---------------- */
@@ -138,6 +140,73 @@ let abortCtrl = null;
 let waitTimer = null;
 let thinkTimer = null;
 let lastRoute = null;
+/* Həssas əməliyyat (zəng/SMS) üçün gözləyən təsdiq. */
+let pendingConfirm = null;
+
+/* ---------------- inkişaf sistemi qapısı ---------------- */
+
+function evolutionFlagsNow() {
+  return evolutionFlags();
+}
+
+function setEvolutionOptIn(on) {
+  try {
+    if (on) {
+      localStorage.setItem(EVOLUTION.optInKey, '1');
+      localStorage.removeItem(EVOLUTION.killKey);
+    } else {
+      localStorage.removeItem(EVOLUTION.optInKey);
+    }
+  } catch { /* yaddaş yoxdur → qapı bağlı qalır */ }
+  store.setSettings({ evolution: { ...(store.state.settings.evolution || {}), enabled: Boolean(on), schemaVersion: EVOLUTION.schemaVersion } });
+  initEvolutionGate();
+  refreshDevelopmentPanel();
+  refreshEvolutionLabel();
+}
+
+function setEvolutionKill(on) {
+  try {
+    if (on) localStorage.setItem(EVOLUTION.killKey, '1');
+    else localStorage.removeItem(EVOLUTION.killKey);
+  } catch { /* yoxdur */ }
+  initEvolutionGate();
+  refreshDevelopmentPanel();
+  refreshEvolutionLabel();
+}
+
+function refreshEvolutionLabel() {
+  const el = $('#evolution-state');
+  if (!el) return;
+  const kill = evolutionFlagsNow().kill === '1';
+  el.textContent = kill
+    ? 'kill switch ilə dayandırılıb'
+    : evolutionState.enabled ? 'aktiv (istifadəçi razılığı ilə)' : 'söndürülüb';
+}
+
+function refreshDevelopmentPanel() {
+  ui.renderDevelopment({
+    gate: {
+      enabled: evolutionState.enabled,
+      kill: evolutionFlagsNow().kill === '1'
+    },
+    stats: development.stats(),
+    tasks: development.list(),
+    version: `${APP.version} (${APP.versionCode})`
+  });
+}
+
+/** Mətn inkişaf tapşırığı istəyirmi? Yalnız açıq niyyət qəbul olunur.
+   Üç şərt birlikdə: (1) NOVA-nın özü hədəfdir, (2) funksiya/imkan sözü var,
+   (3) yaratma/əlavə etmə felidir. */
+function isDevelopmentRequest(text) {
+  const n = String(text || '').toLowerCase().replace(/[əıöüşçğ]/g, (c) => ({ ə: 'e', ı: 'i', ö: 'o', ü: 'u', ş: 's', ç: 'c', ğ: 'g' }[c]));
+  if (/(inkisaf|evolution)\s+sistemi/.test(n) && !/(elave|hazirla|yarat|qur)/.test(n)) return false;
+  if (/nece|nəcə|izah|nedir|nədir/.test(n)) return false;
+  const self = /(ozune|ozun|ozunu|oz|nova-?ya|nova ucun|sene|sənə)/.test(n);
+  const capability = /(funksiya|funksional|xususiyyet|imkan|bacariq|modul|qat|sistem)/.test(n);
+  const build = /(elave|yarat|hazirla|qur|duzelt|tekmillesdir|yenile|kodlasdir|yaz|et)/.test(n);
+  return self && capability && build;
+}
 
 const TOOL_LABELS = {
   get_time: 'vaxt',
@@ -270,6 +339,9 @@ function init() {
   refreshStatusPanel();
   ui.setStatus(modeLabel());
   ui.renderDiagnostics(store.listDiagnostics());
+  ui.setDrawerVersion(APP.version);
+  refreshDevelopmentPanel();
+  refreshEvolutionLabel();
   showReleaseInfo();
 
   // Köhnə versiyadan qalmış provayder (məs. Gemini) artıq yoxdursa — Groq.
@@ -436,7 +508,7 @@ function refreshStatusPanel() {
     api,
     memory: `${store.listChats().length} söhbət · ${store.state.facts.length} xatirə`,
     drive: driveStatus.connected
-      ? 'qoşulub'
+      ? (driveStatus.fresh ? 'qoşulub' : 'qoşulub · sessiya yenilənir')
       : (drive.getClientId() ? 'qoşulmayıb' : 'ayarlanmayıb'),
     sync: formatWhen(driveStatus.lastSyncAt)
   });
@@ -570,6 +642,31 @@ async function send(text) {
   }, 1000);
 
   try {
+    // 0) Gözləyən həssas əməliyyatın təsdiqi.
+    const confirmed = await tryPendingConfirmation(content);
+    if (confirmed) {
+      await wait(100);
+      deliver(confirmed.text, confirmed.actions);
+      return;
+    }
+
+    // 1) İnkişaf tapşırığı (model olmadan da plan qurulur).
+    const devReply = await tryDevelopmentRequest(content);
+    if (devReply) {
+      await wait(120);
+      deliver(devReply, []);
+      return;
+    }
+
+    // 2) Strukturlaşdırılmış cihaz əmrləri.
+    const intentReply = await tryIntentCommand(content);
+    if (intentReply) {
+      await wait(120);
+      deliver(intentReply.text, intentReply.actions);
+      return;
+    }
+
+    // 3) Yerli qısa əmrlər (naviqasiya, tətbiq açma).
     const localReply = await tryLocalCommand(content);
     if (localReply) {
       await wait(120);
@@ -689,6 +786,287 @@ async function tryLocalCommand(text) {
   }
 
   return null;
+}
+
+/* ---------------- strukturlaşdırılmış cihaz əmrləri ---------------- */
+
+/** Gözləyən zəng/SMS əmrini istifadəçi təsdiqi ilə icra edir. */
+async function tryPendingConfirmation(text) {
+  if (!pendingConfirm) return null;
+  const n = String(text || '').trim().toLowerCase();
+  const intent = pendingConfirm;
+  pendingConfirm = null;
+  if (/^(beli|bəli|he|hə|tesdiq|təsdiq|ok|okay|yes|davam et)\b/.test(n)) {
+    return runIntent(intent);
+  }
+  if (/^(yox|xeyr|no|legv|ləğv|cancel|dayandir)\b/.test(n)) {
+    return { text: 'Əməliyyat ləğv edildi.', actions: [] };
+  }
+  return null;   // başqa mesaj — təsdiq gözləməyi dayandırırıq
+}
+
+/** Təbii dili strukturlaşdırılmış niyyətə çevirir və icra edir. */
+async function tryIntentCommand(text) {
+  let intent;
+  try {
+    intent = parseIntent(text, { lastApp: getLastApp(), lastNav: getLastNav() });
+  } catch {
+    return null;
+  }
+  if (!intent) return null;
+  if (intent.confirm) {
+    // Nömrə bilinmirsə təsdiq yox, birbaşa sual veririk.
+    const needsNumber = (intent.kind === INTENT.CALL || intent.kind === INTENT.SMS) && !intent.number;
+    if (needsNumber) return runIntent(intent);
+    pendingConfirm = intent;
+    return { text: confirmText(intent), actions: [] };
+  }
+  return runIntent(intent);
+}
+
+/** Alət nəticəsini mətn + düymələrə çevirir (uğursuzluq uğur kimi göstərilmir). */
+function toolReply(res, fallback) {
+  if (res?.ok) {
+    return { text: res.message || fallback, actions: res.action ? [res.action] : [] };
+  }
+  return { text: plainToolFailure(res, fallback), actions: [] };
+}
+
+/** Bir niyyəti uyğun alətə çevirir. */
+async function runIntent(intent) {
+  if (!intent) return null;
+  const run = async (name, args, fallback) => {
+    const res = await executeTool(name, args);
+    logTool(name, args, res);
+    return toolReply(res, fallback);
+  };
+
+  switch (intent.kind) {
+    case INTENT.TORCH:
+      return run('device_action', { action: intent.on ? 'torch_on' : 'torch_off' },
+        intent.on ? 'Fənər yandırıldı.' : 'Fənər söndürüldü.');
+
+    case INTENT.VOLUME:
+      return run('device_action', { action: 'volume', direction: intent.direction, level: intent.level },
+        'Səs səviyyəsi dəyişdirildi.');
+
+    case INTENT.MEDIA:
+      return run('device_action', { action: 'media', command: intent.command }, 'Media əmri icra edildi.');
+
+    case INTENT.CAMERA:
+      return run('device_action', { action: 'camera' }, 'Kamera açıldı.');
+
+    case INTENT.APP:
+      return run('device_action', { action: 'open_app', target: intent.app }, `${intent.app} açılır.`);
+
+    case INTENT.APP_SEARCH:
+      return run('device_action', { action: 'app_search', app: intent.app, query: intent.query },
+        `${intent.app} açılır.`);
+
+    case INTENT.SETTINGS: {
+      const res = await executeTool('device_action', { action: 'open_settings', target: intent.panel });
+      logTool('device_action', { action: 'open_settings', target: intent.panel }, res);
+      if (res?.ok) {
+        return {
+          text: `${intent.panel === 'bluetooth' ? 'Bluetooth' : intent.panel === 'wifi' ? 'Wi-Fi' : 'Səs'} ayarları açıldı. Android tətbiqlərə bu şəbəkələri birbaşa yandırmağa icazə vermir — açma/söndürməni bu ekranda edin.`,
+          actions: []
+        };
+      }
+      return toolReply(res, 'Ayarları açmaq alınmadı.');
+    }
+
+    case INTENT.ALARM: {
+      if (!Number.isFinite(intent.hour)) return { text: 'Alarm üçün saatı deyin — məsələn: “7:30-a alarm qur”.', actions: [] };
+      return run('device_action', { action: 'alarm', hour: intent.hour, minute: intent.minute || 0 },
+        `Alarm quruldu: ${String(intent.hour).padStart(2, '0')}:${String(intent.minute || 0).padStart(2, '0')}`);
+    }
+
+    case INTENT.TIME: {
+      const res = await executeTool('get_time', {});
+      logTool('get_time', {}, res);
+      return res?.ok ? { text: `İndi saat ${res.saat}, ${res.tarix}.`, actions: [] } : null;
+    }
+
+    case INTENT.CALL: {
+      if (!intent.number) return { text: 'Zəng üçün nömrəni deyin (məsələn: “0501234567-yə zəng et”).', actions: [] };
+      return run('device_action', { action: 'call', target: intent.number }, 'Zəng ekranı açıldı.');
+    }
+
+    case INTENT.SMS: {
+      if (!intent.number) return { text: 'SMS üçün nömrəni deyin (məsələn: “0501234567-yə SMS göndər”).', actions: [] };
+      return run('device_action', { action: 'sms', target: intent.number, message: intent.message || '' }, 'SMS pəncərəsi açıldı.');
+    }
+
+    default:
+      return null;
+  }
+}
+
+/* ---------------- inkişaf tapşırığı axını ---------------- */
+
+async function tryDevelopmentRequest(text) {
+  if (!isDevelopmentRequest(text)) return null;
+
+  if (!evolutionState.enabled) {
+    const kill = evolutionFlagsNow().kill === '1';
+    return kill
+      ? 'İnkişaf sistemi kill switch ilə dayandırılıb. Yan menyu → İnkişaf → «Kill switch-i sıfırla» ilə geri qaytara bilərsiniz.'
+      : 'İnkişaf sistemi hazırda söndürülüb — bu, təhlükəsizlik üçün defolt vəziyyətdir.\n\nYan menyu → İnkişaf → «İnkişafı aktivləşdir» düyməsini basın. Bundan sonra kod yalnız sandbox-da hazırlanacaq və təsdiqiniz olmadan buraxılışa düşməyəcək.';
+  }
+
+  const task = development.create(text);
+  if (!task) return null;
+  refreshDevelopmentPanel();
+  diag('evolution_task', { id: task.id, files: task.files.length });
+  void draftDevelopmentTask(task.id);
+
+  const steps = task.plan.slice(0, 4).map((p, i) => `${i + 1}. ${p.step}`).join('\n');
+  return `${stageSentence(DEV_STATUS.DRAFT)}\n\n${steps}\n\nNəticə hazır olanda təsdiq üçün göstərəcəyəm. Ətraflı mərhələlər yan menyu → İnkişaf bölməsindədir.`;
+}
+
+/** Modeldən kod təklifi alır, sandbox-a yazır və statik yoxlayır. */
+async function draftDevelopmentTask(id) {
+  const task = development.get(id);
+  if (!task) return;
+  const settings = store.state.settings;
+
+  if (settings.apiKey || keyForProvider(settings, settings.provider)) {
+    try {
+      const fileList = task.files.map((f) => `- ${f.path} — ${f.role}`).join('\n');
+      const response = await chatRequest({
+        settings,
+        tools: [],
+        task: { complexity: 'complex', hasImage: false, modality: 'text', needsTools: false },
+        messages: [
+          {
+            role: 'system',
+            content: 'Sən NOVA-nın kod mühərrikisən. Yalnız təhlükəsiz, işlək ES modul kodu yazırsan. Cavabında BİR markdown kod bloku (```js) və ondan önce bir sətir “XÜLASƏ: ...” qaytar. Heç bir açar, token və şəxsi məlumat yazma.'
+          },
+          {
+            role: 'user',
+            content: `Tapşırıq: ${task.goal}\n\nToxunulacaq modullar:\n${fileList}\n\nPlan:\n${task.plan.map((p, i) => `${i + 1}. ${p.step}: ${p.detail}`).join('\n')}\n\nMövcud arxitektura: təmiz ES modulları (export/import), heç bir framework yoxdur, DOM yalnız ui.js-də, şəbəkə yalnız llm.js/drive.js-də. Yeni funksiyanı ayrıca modul kimi yaz və export et. Yalnız kod bloku ver.`
+          }
+        ]
+      });
+
+      const content = String(response?.content || '');
+      const blocks = [...content.matchAll(/```(?:js|javascript|java|css|html)?\s*\n([\s\S]*?)```/g)].map((m) => m[1]);
+      const patch = blocks.sort((a, b) => b.length - a.length)[0] || '';
+      if (!patch.trim()) {
+        development.markNeedsBrain(id, 'Model kod bloku qaytarmadı. Tapşırığı bir az daha dəqiq yazın.');
+      } else {
+        const summary = (content.match(/XÜLASƏ:\s*(.+)/) || [])[1] || '';
+        const result = development.attachDraft(id, { patch, summary });
+        refreshDevelopmentPanel();
+        const failed = (result?.checks || []).filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`);
+        postSystemNote(result?.status === DEV_STATUS.READY
+          ? `${stageSentence(DEV_STATUS.READY)}\n\n${summary ? summary + '\n\n' : ''}Dəyişiklik: ${task.files[0]?.path || 'yeni modul'}. Təsdiq üçün İnkişaf panelini açın.`
+          : `${stageSentence(DEV_STATUS.FAILED)}\n\n${failed.slice(0, 3).join('\n')}`);
+        return;
+      }
+    } catch (err) {
+      development.markNeedsBrain(id, err?.message || 'Kod hazırlamaq alınmadı.');
+    }
+  } else {
+    development.markNeedsBrain(id, 'Kodu hazırlamaq üçün beyin (API açarı) lazımdır. Tənzimləmələr → Beyin.');
+  }
+
+  refreshDevelopmentPanel();
+  postSystemNote(stageSentence(DEV_STATUS.NEEDS_BRAIN));
+}
+
+/** Söhbətə texniki olmayan qısa sistem qeydi əlavə edir. */
+function postSystemNote(text) {
+  if (!text) return;
+  ui.addJarvisMessage(text);
+  store.addMessage({ role: 'assistant', content: text });
+  refreshDevelopmentPanel();
+}
+
+/** İnkişaf panelindəki düymələrin hadisələri. */
+async function handleDevelopmentClick(event) {
+  const btn = event.target.closest?.('[data-dev-action]');
+  if (!btn) return;
+  const action = btn.dataset.devAction;
+  const id = btn.dataset.devId;
+
+  switch (action) {
+    case 'optin':
+      setEvolutionOptIn(true);
+      ui.toast('İnkişaf sistemi aktivləşdirildi — yalnız sandbox.');
+      postSystemNote('İnkişaf sistemi aktivdir. Kod sandbox-da hazırlanır; təsdiqiniz olmadan heç nə buraxılmır.');
+      break;
+    case 'optout':
+      setEvolutionOptIn(false);
+      ui.toast('İnkişaf sistemi söndürüldü.');
+      break;
+    case 'kill':
+      setEvolutionKill(true);
+      ui.toast('Kill switch aktivdir — inkişaf tam dayandırıldı.', 'err');
+      break;
+    case 'resume':
+      setEvolutionKill(false);
+      ui.toast('Kill switch sıfırlandı.');
+      break;
+    case 'create':
+      createDevelopmentTaskFromPanel();
+      break;
+    case 'approve': {
+      const task = development.approve(id, 'Panelden təsdiqləndi.');
+      if (!task) { ui.toast('Bu tapşırıq təsdiq mərhələsində deyil.', 'err'); break; }
+      diag('evolution_approved', { id });
+      postSystemNote(`${stageSentence(DEV_STATUS.APPROVED)}\n\nSandbox qeydi təsdiqləndi. APK növbəti build-də hazırlanacaq.`);
+      break;
+    }
+    case 'reject': {
+      const task = development.reject(id, 'Panelden rədd edildi.');
+      if (!task) { ui.toast('Tapşırıq tapılmadı.', 'err'); break; }
+      postSystemNote(stageSentence(DEV_STATUS.REJECTED));
+      break;
+    }
+    case 'apply': {
+      const task = development.markApplied(id, `${APP.version}+1`);
+      if (!task) { ui.toast('Əvvəlcə təsdiqləyin.', 'err'); break; }
+      diag('evolution_applied', { id, version: task.appliedVersion });
+      postSystemNote('Dəyişiklik buraxılışa verildi. Növbəti APK build təsdiqlənmiş kodu ehtiva edəcək.');
+      break;
+    }
+    case 'rollback': {
+      const task = development.rollback(id, 'Panelden geri qaytarıldı.');
+      if (!task) { ui.toast('Bu tapşırıq geri qaytarıla bilməz.', 'err'); break; }
+      diag('evolution_rollback', { id });
+      postSystemNote(stageSentence(DEV_STATUS.ROLLED_BACK));
+      break;
+    }
+    case 'retry':
+      void draftDevelopmentTask(id);
+      ui.toast('Kod yenidən hazırlanır…');
+      break;
+    case 'patch': {
+      const task = development.get(id);
+      if (!task?.patch) break;
+      try {
+        await navigator.clipboard.writeText(task.patch);
+        ui.toast('Patch buferə kopyalandı.');
+      } catch {
+        ui.toast('Patch-i kopyalamaq alınmadı.', 'err');
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+async function createDevelopmentTaskFromPanel() {
+  const input = $('#dev-goal');
+  const text = input?.value.trim();
+  if (!text) return;
+  input.value = '';
+  const reply = await tryDevelopmentRequest(text);
+  if (!reply) { ui.toast('Bu mətn inkişaf tapşırığı kimi başa düşülmədi.', 'err'); return; }
+  ui.addJarvisMessage(reply);
+  store.addMessage({ role: 'assistant', content: reply });
 }
 
 /** Cihaz əmri uğursuz olanda sadə səbəb + mümkün həll. */
@@ -894,32 +1272,77 @@ function clearImage() {
   $('#file-input').value = '';
 }
 
-function handleFile(file) {
+const IMAGE_MAX_EDGE = 1280;
+const IMAGE_MAX_INPUT = 12 * 1024 * 1024;
+const IMAGE_MAX_DATA = 1800000;
+
+function loadImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Şəkil oxunmadı.')); };
+    img.src = url;
+  });
+}
+
+/** Şəkli API limitinə uyğun kiçildir. Orijinal fayl toxunulmur. */
+async function prepareImage(file) {
+  const img = await loadImageFile(file);
+  const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(img.width || 1, img.height || 1));
+  const width = Math.max(1, Math.round((img.width || 1) * scale));
+  const height = Math.max(1, Math.round((img.height || 1) * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Şəkil emalı mümkün deyil.');
+  ctx.drawImage(img, 0, 0, width, height);
+  let quality = 0.86;
+  let data = canvas.toDataURL('image/jpeg', quality);
+  while (data.length > IMAGE_MAX_DATA && quality > 0.45) {
+    quality -= 0.1;
+    data = canvas.toDataURL('image/jpeg', quality);
+  }
+  return { data, width, height };
+}
+
+/** Şəkli görən ən azı bir provayder varmı (aktiv və ya ehtiyat açar). */
+function hasVisionProvider(settings) {
+  return Object.entries(PROVIDERS).some(([id, p]) => {
+    if (!p.vision) return false;
+    if (id === settings.provider) return true;
+    return Boolean(keyForProvider(settings, id));
+  });
+}
+
+async function handleFile(file) {
   if (!file) return;
   if (!file.type.startsWith('image/')) {
     ui.toast('Yalnız şəkil faylları əlavə olunur.', 'err');
     return;
   }
-  const limitMb = activeProvider().visionModel ? 2.5 : 6;
-  if (file.size > limitMb * 1024 * 1024) {
-    ui.toast(`Şəkil çox böyükdür (maksimum ${limitMb} MB).`, 'err');
+  if (file.size > IMAGE_MAX_INPUT) {
+    ui.toast('Şəkil çox böyükdür (maksimum 12 MB).', 'err');
+    return;
+  }
+  if (!hasVisionProvider(store.state.settings)) {
+    ui.toast('Şəkil görməyi dəstəkləyən provayder yoxdur. Tənzimləmələrdən Groq və ya OpenAI açarı əlavə edin.', 'err');
     return;
   }
 
-  const provider = activeProvider();
-  if (!provider.vision && !provider.visionModels?.length) {
-    ui.toast(`${provider.label} şəkil görməyi dəstəkləmir.`, 'err');
-    return;
-  }
-
-  const reader = new FileReader();
-  reader.onload = () => {
-    pendingImageData = String(reader.result);
+  try {
+    const prepared = await prepareImage(file);
+    pendingImageData = prepared.data;
     pendingImage = file;
     $('#attach-img').src = pendingImageData;
     $('#attach-preview').hidden = false;
-  };
-  reader.readAsDataURL(file);
+    if (file.size > 1024 * 1024) {
+      ui.toast(`Şəkil ${prepared.width}×${prepared.height} ölçüsünə kiçildildi.`);
+    }
+  } catch (err) {
+    ui.toast(err.message || 'Şəkil hazırlanmadı.', 'err');
+  }
 }
 
 /* ---------------- tənzimləmələr ---------------- */
@@ -943,8 +1366,8 @@ function openSettings() {
   refreshDriveStatus();
   refreshStatusPanel();
   ui.renderDiagnostics(store.listDiagnostics());
-  const evo = $('#evolution-state');
-  if (evo) evo.textContent = evolutionState.enabled ? 'aktiv (istifadəçi razılığı ilə)' : 'söndürülüb';
+  refreshEvolutionLabel();
+  refreshDevelopmentPanel();
   $('#st-key-groq').value = store.state.settings.providerKeys?.groq || '';
   $('#st-key-openai').value = store.state.settings.providerKeys?.openai || '';
   $('#st-key-openrouter').value = store.state.settings.providerKeys?.openrouter || '';
@@ -1136,7 +1559,24 @@ function bindEvents() {
     ui.fillProfileFields(store.state.profile);
     ui.renderMemory(store.state);
     refreshStatusPanel();
+    refreshDevelopmentPanel();
     ui.openDrawer();
+  });
+
+  // Yan menyu bölməläri
+  for (const tab of document.querySelectorAll('.side-tab')) {
+    tab.addEventListener('click', () => ui.showSide(tab.dataset.side));
+  }
+
+  // Söhbət axtarışı
+  $('#chat-search')?.addEventListener('input', (e) => {
+    ui.renderChats(store.listChats(), store.state.activeChatId, e.target.value);
+  });
+
+  // İnkişaf sistemi paneli (panel yenidən render olunur — hadisələr delegasiya ilə)
+  $('#dev-panel')?.addEventListener('click', (e) => handleDevelopmentClick(e));
+  $('#dev-panel')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target?.id === 'dev-goal') createDevelopmentTaskFromPanel();
   });
   $('#btn-drawer-close').addEventListener('click', () => ui.closeDrawer());
   $('#chat-new')?.addEventListener('click', newChat);
@@ -1250,7 +1690,7 @@ function bindEvents() {
   });
   $('#st-provider').addEventListener('change', () => updateProviderHints('#st-provider', '#st-key', '#st-hint'));
 
-  $('#st-model-fetch').addEventListener('click', async () => {
+  $('#st-model-fetch')?.addEventListener('click', async () => {
     const btn = $('#st-model-fetch');
     const label = btn.textContent;
     btn.disabled = true;

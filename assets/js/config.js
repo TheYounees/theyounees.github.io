@@ -3,8 +3,8 @@
 export const APP = Object.freeze({
   name: 'NOVA',
   fullName: 'NOVA — Neural Operating & Virtual Assistant',
-  version: '3.2',
-  versionCode: 26,
+  version: '3.3',
+  versionCode: 27,
   buildDate: '2026-11-29',
   /* Dəyişməz: yeniləmə uyğunluğu və istifadəçi məlumatlarının qorunması üçün. */
   packageId: 'az.jarvis.app'
@@ -116,7 +116,10 @@ export const DEFAULT_SETTINGS = {
   driveClientId: '',
   driveClientSecret: '',
   driveSync: false,
-  evolution: { enabled: false, schemaVersion: 3 }
+  evolution: { enabled: false, schemaVersion: 3 },
+  /* İnkişaf sistemi: kod təklifi avtomatik yoxlanılır, lakin heç vaxt
+     istifadəçi təsdiqi olmadan buraxılışa düşmür. */
+  development: { autoVerify: true, keepPatch: true }
 };
 
 export function keyForProvider(settings, providerId) {
@@ -141,7 +144,10 @@ export const EVOLUTION = Object.freeze({
   enabled: false,
   killKey: 'jarvis.evolution.kill',
   optInKey: 'jarvis.evolution.optin',
-  enabledStages: Object.freeze([]),
+  /* Kill switch OFF olduqca heç bir mərhələ işləmir. Açıq razılıqdan sonra
+     yalnız kod mühərriki (sandbox) aktivləşir — production dəyişikliyi yenə
+     istifadəçi təsdiqi tələb edir. */
+  enabledStages: Object.freeze(['codeengine']),
   audit: Object.freeze({ enabled: true, maxEntries: 200, includeContent: false })
 });
 
@@ -171,9 +177,9 @@ export function evolutionStageEnabled(stage, settings = {}, flags = {}) {
 export const QUICK_ACTIONS = [
   'Sabah üçün plan qur',
   'Bugünkü hava necədir?',
+  'YouTube-dan təsadüfi musiqi aç',
+  'Səsi artır',
   'Məni xatırla: hər səhər idman edirəm',
-  'Azərbaycan haqqında qısa məlumat ver',
-  'Bu kodu izah et',
   'Fənəri yandır'
 ];
 
@@ -181,6 +187,9 @@ export const CAPABILITIES = [
   { key: 'speech', label: 'Nitqin tanınması' },
   { key: 'tts', label: 'Səsli cavab' },
   { key: 'torch', label: 'Fənər' },
+  { key: 'volume', label: 'Səs səviyyəsi' },
+  { key: 'media', label: 'Media idarəetməsi' },
+  { key: 'apps', label: 'Tətbiq açma' },
   { key: 'bluetooth', label: 'Bluetooth' },
   { key: 'share', label: 'Paylaşma' },
   { key: 'notify', label: 'Bildirişlər' },

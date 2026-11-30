@@ -16,13 +16,15 @@ const SIMPLE_HINTS = [
   'salam', 'necəsən', 'saat neçədir', 'hava', 'təşəkkür', 'salamlar', 'nə var', 'yaxşı'
 ];
 
-/** Tapşırığın mürəkkəbliyini qiymətləndirir. Şəkil və alət tələbi ayrıca qaytarılır. */
-export function classifyTask(text, { hasImage = false, needsTools = true } = {}) {
+/** Tapşırığın mürəkkəbliyini və modal növünü qiymətləndirir.
+   şəkil → vision model, audio → audio model (gələcək), mətn → mətn modeli. */
+export function classifyTask(text, { hasImage = false, hasAudio = false, needsTools = true } = {}) {
   const value = String(text || '').trim();
   const lower = value.toLowerCase();
   const words = lower.split(/\s+/).filter(Boolean).length;
 
-  if (hasImage) return { complexity: COMPLEXITY.STANDARD, hasImage, needsTools };
+  if (hasImage) return { complexity: COMPLEXITY.STANDARD, hasImage, modality: 'image', needsTools };
+  if (hasAudio) return { complexity: COMPLEXITY.STANDARD, hasImage: false, hasAudio, modality: 'audio', needsTools };
 
   let score = 0;
   for (const hint of COMPLEX_HINTS) if (lower.includes(hint)) score += 2;
@@ -38,7 +40,7 @@ export function classifyTask(text, { hasImage = false, needsTools = true } = {})
   if (score >= 3) complexity = COMPLEXITY.COMPLEX;
   else if (score <= 0 && (simpleHint || greeting || (words <= 6 && /\?\s*$/.test(value)))) complexity = COMPLEXITY.SIMPLE;
   else complexity = COMPLEXITY.STANDARD;
-  return { complexity, hasImage, needsTools };
+  return { complexity, hasImage, modality: 'text', needsTools };
 }
 
 /* ---------------- xəta növləri ---------------- */
@@ -145,6 +147,7 @@ export function buildPlan({ settings, task, sticky = null, tried = [] } = {}) {
   const seen = new Set(tried.map((t) => `${t.provider}::${t.model}`).filter(Boolean));
   const complexity = task?.complexity || COMPLEXITY.STANDARD;
   const hasImage = Boolean(task?.hasImage);
+  const needsVision = hasImage;   // şəkil yalnız vision qabiliyyətli modelə gedir
 
   if (sticky?.provider && sticky?.model) {
     pushCandidate(plan, seen, { ...sticky, tier: 'sticky', reason: 'cari model' });
@@ -168,21 +171,26 @@ export function buildPlan({ settings, task, sticky = null, tried = [] } = {}) {
     }
   }
 
-  for (const tier of tierFor(active, complexity)) {
-    pushCandidate(plan, seen, {
-      provider: activeId,
-      model: active.tiers?.[tier],
-      tier,
-      reason: `mürəkkəblik: ${complexity}`
-    });
+  if (!needsVision) {
+    // Şəkil yoxdursa — mürəkkəbliyə uyğun mətn modelləri.
+    for (const tier of tierFor(active, complexity)) {
+      pushCandidate(plan, seen, {
+        provider: activeId,
+        model: active.tiers?.[tier],
+        tier,
+        reason: `mürəkkəblik: ${complexity}`
+      });
+    }
   }
+  /* Şəkil varsa yuxarıdaki vision siyahısı kifayətdir: mətn modelinə şəkil
+     göndərmək 400 xətası verərdi. */
 
   // Digər provayderlər — yalnız həqiqətən açarı varsa.
   for (const [id, provider] of Object.entries(PROVIDERS)) {
     if (id === activeId || id === 'custom') continue;
     if (!keyForProvider(settings, id)) continue;
-    if (hasImage && !provider.vision) continue;
-    const tiers = hasImage ? ['vision'] : tierFor(provider, complexity);
+    if (needsVision && !provider.vision) continue;
+    const tiers = needsVision ? ['vision'] : tierFor(provider, complexity);
     for (const tier of tiers) {
       const models = hasImage ? provider.visionModels || [] : [provider.tiers?.[tier]];
       for (const model of models) {

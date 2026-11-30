@@ -1,0 +1,155 @@
+name: NOVA APK release
+
+# Bulud build: Android SDK + JDK + signing key GitHub Secrets-dən götürülür.
+# Heç bir açar repository-də saxlanılmır.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'versionCode (artırılmalıdır)'
+        required: true
+        default: '27'
+      version_name:
+        description: 'versionName'
+        required: true
+        default: '3.3'
+      publish:
+        description: 'Saytı və repository-ni də yenilə (APK + release.json commit)'
+        type: boolean
+        required: true
+        default: false
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+
+      - name: Signing key (Secret)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 secret-i təyin olunmayıb." >&2
+            exit 1
+          fi
+          mkdir -p android/keystore
+          echo "$KEYSTORE_BASE64" | base64 -d > android/keystore/jarvis-release.jks
+          cat > android/keystore/signing.properties <<EOF
+          STORE_FILE=jarvis-release.jks
+          STORE_PASSWORD=${STORE_PASSWORD}
+          KEY_ALIAS=${KEY_ALIAS}
+          KEY_PASSWORD=${KEY_PASSWORD}
+          EOF
+          chmod 600 android/keystore/signing.properties android/keystore/jarvis-release.jks
+
+      - name: JavaScript asılılıqları (minifikasiya)
+        run: cd android/optimize && npm ci
+
+      - name: APK build
+        env:
+          VERSION_CODE: ${{ github.event.inputs.version_code || '27' }}
+          VERSION_NAME: ${{ github.event.inputs.version_name || '3.3' }}
+        run: bash android/build.sh release
+
+      - name: İmza, versiya və hash yoxlaması
+        id: verify
+        run: |
+          set -euo pipefail
+          APK=jarvis-release.apk
+          BT="$ANDROID_SDK_ROOT/build-tools/34.0.0"
+          "$BT/apksigner" verify --print-certs "$APK" | tee certs.txt
+          "$BT/aapt2" dump badging "$APK" | grep -E '^package:|^application-label:' | tee badging.txt
+          SHA=$(sha256sum "$APK" | awk '{print $1}')
+          SIZE=$(stat -c %s "$APK")
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          # İmza barmaq izi gözlənilənlə eyni olmalıdır (köhnə APK üzərinə quraşdırma üçün).
+          EXPECTED="${{ secrets.ANDROID_CERT_SHA256 }}"
+          if [ -n "${EXPECTED:-}" ]; then
+            ACTUAL=$(grep -i 'SHA-256' certs.txt | head -1 | sed 's/.*SHA-256 digest: //' | tr -d ' ' | tr 'a-f' 'A-F')
+            echo "Gözlənilən: $EXPECTED"; echo "Faktiki:    $ACTUAL"
+            [ "$ACTUAL" = "$EXPECTED" ] || { echo "İmza uyğun deyil — buraxılış dayandırıldı." >&2; exit 1; }
+          fi
+
+      - name: release.json
+        env:
+          VERSION_CODE: ${{ github.event.inputs.version_code || '27' }}
+          VERSION_NAME: ${{ github.event.inputs.version_name || '3.3' }}
+          SHA: ${{ steps.verify.outputs.sha256 }}
+          SIZE: ${{ steps.verify.outputs.size }}
+        run: |
+          python3 - <<'PY'
+          import json, os, datetime
+          data = {
+              "name": "NOVA",
+              "version": os.environ["VERSION_NAME"],
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "packageId": "az.jarvis.app",
+              "sha256": os.environ["SHA"],
+              "size": int(os.environ["SIZE"]),
+              "builtAt": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "apk": "jarvis-release.apk"
+          }
+          with open("release.json", "w") as f:
+              json.dump(data, f, indent=2, ensure_ascii=False)
+          print(json.dumps(data, indent=2))
+          PY
+
+      - name: APK artefaktı
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-apk-${{ github.event.inputs.version_name || '3.3' }}
+          path: |
+            jarvis-release.apk
+            release.json
+          retention-days: 30
+
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            jarvis-release.apk
+            release.json
+          generate_release_notes: true
+
+      # Sayt + repository sinxronluğu yalnız açıq "publish" təsdiqi ilə.
+      - name: Saytı və repository-ni yenilə
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "NOVA Build"
+          git config user.email "actions@users.noreply.github.com"
+          git add jarvis-release.apk release.json
+          git commit -m "Release NOVA ${{ github.event.inputs.version_name }} (${{ github.event.inputs.version_code }})"
+          git push

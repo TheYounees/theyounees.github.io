@@ -14,8 +14,8 @@ Veb tətbiq saf HTML/CSS/JavaScript-dir və GitHub Pages-də işləyir; bütün 
 
 | Sahə | Dəyər |
 | --- | --- |
-| Versiya | 3.2 |
-| VersionCode | 26 |
+| Versiya | 3.3 |
+| VersionCode | 27 |
 | Package | `az.jarvis.app` (dəyişməz) |
 | Min / target SDK | 26 / 34 |
 | APK | `jarvis-release.apk` (release imzalı) |
@@ -51,6 +51,42 @@ Açar olmadan da tətbiq açılır, amma məhdud rejim olur: yalnız saat, hava 
 Texniki hadisələr (model dəyişikliyi, limit, alət xətası) söhbət ekranına yazılmır — Tənzimləmələr →
 Yaddaş → **Diaqnostika** bölməsində görünür.
 
+## Cihaz idarəetməsi (`assets/js/intent.js`)
+
+Təbii dil əvvəlcə **strukturlaşdırılmış niyyətə** çevrilir, sonra icra olunur — dil anlama və icra
+bir-birindən ayrıdır. Dəstəklənən əmrlər: fənər, səs səviyyəsi (artır/azalt/faiz/mute), media
+(play/pause/next/previous), tətbiq açma, tətbiq içində axtarış (YouTube, Spotify, Xəritə), kamera,
+alarm, Wi-Fi/Bluetooth ayarları, zəng və SMS.
+
+- **“YouTube-dan təsadüfi musiqi aç”** → niyyət `app_search`, tətbiq `youtube`, sorğu `random music
+  playlist`; native tərəf YouTube-u açıb axtarış nəticələrini göstərir.
+- Zəng və SMS **həssas** əməliyyatlardır: icradan əvvəl açıq təsdiq tələb olunur. Nömrə yoxdursa
+  NOVA təsdiq yox, birbaşa sual verir.
+- Wi-Fi/Bluetooth-u Android tətbiqlərə birbaşa söndürməyə icazə vermir — NOVA ayarlar ekranını açır
+  və bunu dürüst bildirir.
+- Native nəticə JSON kimi qaytarılır; səs səviyyəsi dəyişməyibsə əməliyyat **uğurlu sayılmır**.
+
+## Şəkillər və multimodal
+
+- Şəkil real `image_url` payload-u kimi göndərilir; söhbətdə preview görünür.
+- Göndərməzdən əvvəl şəkil canvas ilə maksimum 1280 px və ~1.8 MB data URL-ə kiçildilir.
+- Router şəkil üçün **yalnız** `vision` modeli seçir; mətn modelinə şəkil göndərilmir.
+- Fallback zamanı şəkil payload-u saxlanılır (token hesablamasında şəkil sabit qiymətlə sayılır).
+
+## NOVA Evolution — təhlükəsiz inkişaf sistemi (`assets/js/evolution.js`)
+
+İstifadəçi “NOVA, özünə yeni funksiya əlavə et” deyəndə sistem layihəni araşdırır, plan qurur,
+modeldən kod təklifi alır, statik yoxlayır və **təsdiq gözləyir**.
+
+- **Kill switch defolt OFF.** Aktivləşmə yalnız istifadəçinin açıq razılığı ilə (yan menyu → İnkişaf).
+- Production faylları birbaşa dəyişmir: hər tapşırıq ayrı sandbox qeydidir (`jarvis.dev.v1`).
+- Statik yoxlama: mötərizə balansı, `eval`/dinamik `Function`, cookie, sirr axtarışı, naməlum endpoint,
+sanitizasiyasız `innerHTML`, ölçü limiti.
+- Mərhələlər: `draft → verifying → ready → approved → applied`; istənilən mərhələdə `rolled-back`.
+- Təsdiqlənməmiş tapşırıq buraxılışa verilə bilməz; `approved` olmadan `applied` mümkün deyil.
+- Tarixçə, toxunulan fayllar, yoxlama nəticələri və rollback qeydləri saxlanılır — API açarı və
+  şəxsi məlumat yazılmır.
+
 ## Google Drive və məlumatların qorunması
 
 - Sinxronizasiya **ikiistiqamətlidir**: söhbətlər unikal `id` və `updatedAt` əsasında birləşdirilir,
@@ -61,6 +97,9 @@ Yaddaş → **Diaqnostika** bölməsində görünür.
 - JSON ehtiyat nüsxəsi APK-da native körpü ilə `Downloads/NOVA` qovluğuna yazılır; bərpa sistem fayl
   seçicisi (`ACTION_OPEN_DOCUMENT`) ilə aparılır.
 - Yaddaş sxemi `v3`-dür; v2 açarları rollback üçün toxunulmaz qalır və miqrasiya markerlə qorunur.
+- OAuth `refresh_token` saxlanılır: access token vaxtı bitəndə sessiya avtomatik yenilənir, istifadəçi
+  hər dəfə yenidən qoşulmur. PKCE verifier/state `localStorage`-da saxlanılır (APK-da xarici brauzer
+  keçidi sessionStorage-ı itirirdi). Yalnız `invalid_grant` halında yenidən qoşulma tələb olunur.
 
 ## Quruluş
 
@@ -73,6 +112,8 @@ assets/js/store.js          yaddaş (v3), tombstone, diaqnostika, birləşdirmə
 assets/js/llm.js            sistem təlimatı + chat completions + alət dövrü
 assets/js/drive.js          Google Drive ikiistiqamətli sinxronizasiya
 assets/js/tools.js          alətlər (hava, axtarış, cihaz, taymer...)
+assets/js/intent.js         təbii dil → strukturlaşdırılmış cihaz əmri
+assets/js/evolution.js      sandbox inkişaf sistemi, statik yoxlama, təsdiq/rollback
 assets/js/voice.js          nitq tanınması, sintez, “Nova” oyanma sözü
 assets/js/ui.js             DOM, markdown, vizualizator, bölmələr
 assets/js/app.js            hadisələr və axın
@@ -81,6 +122,8 @@ android/                    APK qabığı (WebView + native körpü)
   AndroidManifest.xml       package az.jarvis.app (dəyişməz)
   src/az/jarvis/app/*.java
   build.sh                  Gradle-sız APK build
+.github/workflows/android-release.yml   bulud APK build + release sinxronizasiyası
+tests/core.test.mjs         nüvə testləri (node tests/core.test.mjs)
 ```
 
 ## APK-nı qurmaq
@@ -91,8 +134,12 @@ export JAVA_HOME=/yol/jdk ANDROID_SDK_ROOT=/yol/android-sdk
 
 cd android/optimize && npm ci        # esbuild (minifikasiya) üçün bir dəfə
 cd ../..
-VERSION_CODE=26 VERSION_NAME=3.2 bash android/build.sh release   # → jarvis-release.apk
+VERSION_CODE=27 VERSION_NAME=3.3 bash android/build.sh release   # → jarvis-release.apk
 ```
+
+Bulud build: **Actions → NOVA APK release → Run workflow**. Lazım olan secrets:
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`,
+(istəyə bağlı) `ANDROID_CERT_SHA256`. Sayt/repo yalnız `publish=true` seçildikdə yenilənir.
 
 - Build Gradle istifadə etmir: `aapt2`, `javac`, `d8`/R8, `zipalign`, `apksigner`.
 - İmza açarı `android/keystore/` qovluğundadır və `.gitignore` ilə repodan kənardadır.
@@ -109,6 +156,11 @@ VERSION_CODE=26 VERSION_NAME=3.2 bash android/build.sh release   # → jarvis-re
 
 ## Versiya tarixçəsi
 
+- **3.3** (versionCode 27) — NOVA Evolution (sandbox inkişaf, statik yoxlama, təsdiq, rollback, kill
+  switch); strukturlaşdırılmış cihaz niyyətləri və yeni native körpü (səs, media, kamera, tətbiq
+  axtarışı); şəkillərin kiçildilməsi və vision-only router; Drive sessiyasının refresh token ilə
+  davam etməsi; yığcam yan menyu, söhbət axtarışı, tək Tənzimləmələr girişi; GitHub Actions APK build;
+  `tests/core.test.mjs` nüvə testləri.
 - **3.2** (versionCode 26) — NOVA brendinqi; model router (mürəkkəblik → səviyyə, provayder fallback,
   xəta növünə uyğun limitli retry); Gemini çıxarıldı; söhbət ekranı təmizləndi (texniki hadisələr
   diaqnostikaya); yığcam UI və tablı tənzimləmələr; Drive ikiistiqamətli birləşdirmə + tombstone +

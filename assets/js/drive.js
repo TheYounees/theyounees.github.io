@@ -10,6 +10,9 @@ const TOKEN_KEY = 'jarvis.drive.token';
 const CLIENT_KEY = 'jarvis.drive.clientId';
 const SECRET_KEY = 'jarvis.drive.clientSecret';
 const STATE_KEY = 'jarvis.drive.state';
+/* PKCE verifier/state localStorage-da saxlanılır: APK-da OAuth xarici brauzerdə
+   açılır və WebView activity-si yenidən yaradıla bilər — sessionStorage itərdi
+   və istifadəçi hər dəfə yenidən qoşulmalı olardı. */
 const VERIFIER_KEY = 'jarvis.drive.verifier';
 /* Qovluq adı dəyişməz: mövcud istifadəçi məlumatları həmin qovluqdadır. */
 const FOLDER_NAME = 'JARVIS';
@@ -125,7 +128,17 @@ export class DriveSync {
     return window.location.origin + path;
   }
 
+  /** Access token təzədirsə və ya refresh token varsa sessiya davam edir.
+      Köhnə davranış yalnız access token-ə baxırdı və hər saat yenidən
+      autentifikasiya tələb edirdi — bu, əsas şikayət idi. */
   isConnected() {
+    if (!this.token) return false;
+    if (this.token.access_token && !this.isExpired()) return true;
+    return Boolean(this.token.refresh_token);
+  }
+
+  /** Hazırda istifadə oluna bilən access token varmı (yeniləmə lazım deyil). */
+  hasFreshToken() {
     return Boolean(this.token?.access_token) && !this.isExpired();
   }
 
@@ -164,8 +177,8 @@ export class DriveSync {
     const verifier = randomString(32);
     const challenge = base64Url(await sha256(verifier));
     const state = randomString(16);
-    sessionStorage.setItem(VERIFIER_KEY, verifier);
-    sessionStorage.setItem(STATE_KEY, state);
+    localStorage.setItem(VERIFIER_KEY, verifier);
+    localStorage.setItem(STATE_KEY, state);
 
     const redirectUri = this.redirectUri();
     const params = new URLSearchParams({
@@ -202,9 +215,9 @@ export class DriveSync {
   }
 
   async exchangeCode(code, state) {
-    const savedState = sessionStorage.getItem(STATE_KEY);
+    const savedState = localStorage.getItem(STATE_KEY);
     if (!state || state !== savedState) throw new Error('OAuth state uyğun gəlmir.');
-    const verifier = sessionStorage.getItem(VERIFIER_KEY);
+    const verifier = localStorage.getItem(VERIFIER_KEY);
     if (!verifier) throw new Error('OAuth verifier tapılmadı.');
     const clientId = this.clientId || localStorage.getItem(CLIENT_KEY) || '';
     if (!clientId) throw new Error('Client ID tapılmadı.');
@@ -232,9 +245,11 @@ export class DriveSync {
       refresh_token: data.refresh_token || this.token?.refresh_token || null,
       expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000
     };
+    /* refresh_token yalnız ilk razılıqda gəlir. Sonrakı bağlantılarda gəlməzsə,
+       mövcud refresh token itirilmir. */
     this.saveToken(token);
-    sessionStorage.removeItem(VERIFIER_KEY);
-    sessionStorage.removeItem(STATE_KEY);
+    localStorage.removeItem(VERIFIER_KEY);
+    localStorage.removeItem(STATE_KEY);
     this.cleanUrl();
     this.emit('connected', null);
     return true;
@@ -281,7 +296,16 @@ export class DriveSync {
         body
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.access_token) return false;
+      if (!res.ok || !data.access_token) {
+        /* invalid_grant: refresh token ləğv olunub — istifadəçi bir dəfə yenidən
+           qoşulmalıdır. Digər xətalarda token saxlanılır. */
+        if (/invalid_grant|revoked|expired/i.test(String(data?.error || ''))) {
+          this.clearToken();
+          writeSyncMeta({ lastError: 'Google icazəsi bitdi — yenidən qoşulmaq lazımdır.' });
+          this.emit('disconnected', null);
+        }
+        return false;
+      }
       const token = {
         access_token: data.access_token,
         refresh_token: data.refresh_token || this.token.refresh_token,
@@ -468,6 +492,8 @@ export class DriveSync {
     const meta = readSyncMeta();
     return {
       connected: this.isConnected(),
+      renewable: Boolean(this.token?.refresh_token),
+      fresh: this.hasFreshToken(),
       lastSyncAt: meta.lastSyncAt || null,
       lastError: meta.lastError || null,
       lastReport: meta.lastReport || null
